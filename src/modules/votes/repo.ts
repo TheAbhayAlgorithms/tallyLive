@@ -1,0 +1,89 @@
+import { Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
+
+export interface VoteChoiceInput {
+  optionId?: string | null;
+  rank?: number | null;
+  text?: string | null;
+}
+
+export interface CastVoteRecordInput {
+  pollId: string;
+  voterId: string;
+  userId?: string | null;
+  ipHash?: string | null;
+  userAgentHash?: string | null;
+  country?: string | null;
+  choices: VoteChoiceInput[];
+}
+
+export interface CastVoteRecordResult {
+  voteId: string;
+  pollId: string;
+  createdAt: Date;
+}
+
+export async function incrementVoteCounts(
+  tx: Prisma.TransactionClient,
+  params: { pollId: string; optionIds: string[] },
+): Promise<void> {
+  for (const optionId of params.optionIds) {
+    await tx.$executeRaw`
+      UPDATE "Option"
+      SET "voteCount" = "voteCount" + 1
+      WHERE "id" = ${optionId} AND "pollId" = ${params.pollId}
+    `;
+  }
+
+  await tx.$executeRaw`
+    UPDATE "Poll"
+    SET "totalVotes" = "totalVotes" + 1,
+        "updatedAt" = NOW()
+    WHERE "id" = ${params.pollId}
+  `;
+}
+
+export async function insertVoteWithChoices(
+  input: CastVoteRecordInput,
+): Promise<CastVoteRecordResult> {
+  return db.$transaction(async (tx) => {
+    const vote = await tx.vote.create({
+      data: {
+        pollId: input.pollId,
+        voterId: input.voterId,
+        userId: input.userId ?? null,
+        ipHash: input.ipHash ?? null,
+        userAgentHash: input.userAgentHash ?? null,
+        country: input.country ?? null,
+        choices: {
+          create: input.choices.map((c) => ({
+            optionId: c.optionId ?? null,
+            rank: c.rank ?? null,
+            text: c.text ?? null,
+            normalizedText: c.text ? c.text.trim().toLowerCase() : null,
+          })),
+        },
+      },
+      select: {
+        id: true,
+        pollId: true,
+        createdAt: true,
+      },
+    });
+
+    const optionIds = input.choices
+      .map((c) => c.optionId)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+
+    await incrementVoteCounts(tx, {
+      pollId: input.pollId,
+      optionIds,
+    });
+
+    return {
+      voteId: vote.id,
+      pollId: vote.pollId,
+      createdAt: vote.createdAt,
+    };
+  });
+}

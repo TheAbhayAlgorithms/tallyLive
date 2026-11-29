@@ -280,3 +280,9 @@ ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_pollId_fkey" FOREIGN KEY ("pollI
 
 -- AddForeignKey
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- Raw SQL CHECK constraints
+ALTER TABLE "Poll"
+  ADD CONSTRAINT "poll_max_selections_check" CHECK ("maxSelections" >= 1),
+  ADD CONSTRAINT "poll_closes_at_check" CHECK ("closesAt" IS NULL OR "closesAt" > "createdAt"),
+  ADD CONSTRAINT "poll_question_length_check" CHECK (char_length("question") BETWEEN 3 AND 300);
