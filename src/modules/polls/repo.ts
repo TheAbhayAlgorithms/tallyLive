@@ -1,6 +1,24 @@
 import type { PollStatus, PollType, ResultsVisibility } from "@prisma/client";
 import { db } from "@/lib/db";
 
+export interface CreatePollRepoInput {
+  code: string;
+  ownerId: string | null;
+  adminKeyHash: string | null;
+  question: string;
+  description: string | null;
+  type: PollType;
+  maxSelections: number;
+  status: PollStatus;
+  resultsVisibility: ResultsVisibility;
+  requireLogin: boolean;
+  allowAnonymousName: boolean;
+  opensAt: Date | null;
+  closesAt: Date | null;
+  options: Array<{ label: string; position: number; color: string }>;
+  auditMeta: Record<string, unknown>;
+}
+
 export interface OptionRow {
   id: string;
   pollId: string;
@@ -116,6 +134,55 @@ export async function listPollsByOwner(params: {
   const nextCursor = hasMore && last ? last.id : null;
 
   return { items, nextCursor, hasMore };
+}
+
+export async function countOpenPollsByOwner(ownerId: string): Promise<number> {
+  return db.poll.count({
+    where: {
+      ownerId,
+      status: "OPEN",
+      deletedAt: null,
+    },
+  });
+}
+
+export async function createPollInTransaction(
+  input: CreatePollRepoInput,
+): Promise<PollWithOptions> {
+  return db.$transaction(async (tx) => {
+    const poll = await tx.poll.create({
+      data: {
+        code: input.code,
+        ownerId: input.ownerId,
+        adminKeyHash: input.adminKeyHash,
+        question: input.question,
+        description: input.description,
+        type: input.type,
+        maxSelections: input.maxSelections,
+        status: input.status,
+        resultsVisibility: input.resultsVisibility,
+        requireLogin: input.requireLogin,
+        allowAnonymousName: input.allowAnonymousName,
+        opensAt: input.opensAt,
+        closesAt: input.closesAt,
+        options: {
+          create: input.options,
+        },
+      },
+      select: pollWithOptionsSelect,
+    });
+
+    await tx.auditLog.create({
+      data: {
+        pollId: poll.id,
+        actorId: input.ownerId,
+        action: "POLL_CREATED",
+        meta: input.auditMeta as object,
+      },
+    });
+
+    return poll;
+  });
 }
 
 export async function closeExpiredPolls(now: Date = new Date()): Promise<{ count: number }> {
