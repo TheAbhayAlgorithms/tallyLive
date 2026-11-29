@@ -15,12 +15,12 @@ describe("errors helpers", () => {
   it("constructs AppError instances with expected status and codes", () => {
     expect(notFound("Missing poll")).toMatchObject({
       status: 404,
-      code: "NOT_FOUND",
+      code: "POLL_NOT_FOUND",
       detail: "Missing poll",
     });
     expect(conflict("Duplicate vote")).toMatchObject({
       status: 409,
-      code: "CONFLICT",
+      code: "ALREADY_VOTED",
       detail: "Duplicate vote",
     });
     expect(forbidden("Not owner")).toMatchObject({
@@ -30,13 +30,15 @@ describe("errors helpers", () => {
     });
     expect(rateLimited(30)).toMatchObject({
       status: 429,
-      code: "RATE_LIMIT_EXCEEDED",
+      code: "RATE_LIMITED",
       retryAfterSeconds: 30,
     });
-    expect(validation("Bad input", [{ field: "title", message: "Required" }])).toMatchObject({
-      status: 400,
-      code: "VALIDATION_ERROR",
-      fieldErrors: [{ field: "title", message: "Required" }],
+    expect(
+      validation("Bad input", [{ path: "title", message: "Required", code: "too_small" }]),
+    ).toMatchObject({
+      status: 422,
+      code: "VALIDATION_FAILED",
+      fieldErrors: [{ path: "title", message: "Required", code: "too_small" }],
     });
   });
 });
@@ -70,18 +72,18 @@ describe("withHandler", () => {
     const req = new NextRequest("http://localhost:3000/api/v1/test");
     const res = await handler(req, { params: Promise.resolve({}) });
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(422);
     expect(res.headers.get("Content-Type")).toContain("application/problem+json");
     expect(res.headers.get("X-Request-Id")).toBeTruthy();
 
     const body = (await res.json()) as {
       status: number;
       code: string;
-      errors: Array<{ field: string; message: string }>;
+      errors: Array<{ path: string; message: string }>;
     };
-    expect(body.status).toBe(400);
-    expect(body.code).toBe("VALIDATION_ERROR");
-    expect(body.errors[0]?.field).toBe("title");
+    expect(body.status).toBe(422);
+    expect(body.code).toBe("VALIDATION_FAILED");
+    expect(body.errors[0]?.path).toBe("title");
   });
 
   it("catches AppError and sets Retry-After when rate limited", async () => {
@@ -95,7 +97,7 @@ describe("withHandler", () => {
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBe("45");
     const body = (await res.json()) as { code: string };
-    expect(body.code).toBe("RATE_LIMIT_EXCEEDED");
+    expect(body.code).toBe("RATE_LIMITED");
   });
 
   it("logs unknown errors and returns 500 problem+json", async () => {
@@ -110,7 +112,7 @@ describe("withHandler", () => {
     expect(res.status).toBe(500);
     expect(errorSpy).toHaveBeenCalledOnce();
     const body = (await res.json()) as { code: string; status: number };
-    expect(body.code).toBe("INTERNAL_ERROR");
+    expect(body.code).toBe("INTERNAL");
     expect(body.status).toBe(500);
 
     errorSpy.mockRestore();
