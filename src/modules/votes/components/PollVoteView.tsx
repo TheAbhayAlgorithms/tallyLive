@@ -4,6 +4,7 @@ import * as React from "react";
 import { motion } from "framer-motion";
 import { Check, CheckCircle2, Clock, Lock, WifiOff } from "lucide-react";
 import type { CastVoteInput, CastVoteResult, PollPublic, ResultsSnapshot } from "@/contracts";
+import { useLivePoll } from "@/modules/realtime/useLivePoll";
 
 function formatRemaining(ms: number): string {
   if (ms <= 0) return "Closed";
@@ -27,7 +28,12 @@ export function PollVoteView({
   isAuthenticated: boolean;
 }) {
   const [poll, setPoll] = React.useState<PollPublic>(initialPoll);
-  const [results, setResults] = React.useState<ResultsSnapshot | null>(initialResults);
+  const [votedSnapshot, setVotedSnapshot] = React.useState<ResultsSnapshot | null>(initialResults);
+  const live = useLivePoll(poll.id, votedSnapshot, {
+    initialStatus: poll.status,
+    enabled: poll.viewer.canSeeResults,
+  });
+  const results = live.snapshot ?? votedSnapshot;
   const [selectedIds, setSelectedIds] = React.useState<string[]>(initialPoll.viewer.votedOptionIds);
   const [textAnswer, setTextAnswer] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -133,7 +139,7 @@ export function PollVoteView({
         }));
         setSelectedIds(json.data.viewer.votedOptionIds);
         if (json.data.results) {
-          setResults(json.data.results);
+          setVotedSnapshot(json.data.results);
         }
       } catch {
         setPoll(previousPoll);

@@ -14,7 +14,7 @@ import {
 } from "@/lib/http";
 import { GET as listPolls, POST as createPoll } from "@/app/api/v1/polls/route";
 import { DELETE as deletePoll } from "@/app/api/v1/polls/[id]/route";
-import { GET as getStream } from "@/app/api/v1/polls/[id]/stream/route";
+import { POST as createReport } from "@/app/api/v1/polls/[id]/reports/route";
 
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn().mockResolvedValue(null),
@@ -175,10 +175,16 @@ describe("Module 4 API plumbing integration", () => {
     const delRes = await deletePoll(delReq, { params: Promise.resolve({ id: "7Kp9mQx" }) });
     expect(delRes.status).toBe(403);
 
-    const stubReq = new NextRequest("http://localhost:3000/api/v1/polls/7Kp9mQx/stream", {
-      method: "GET",
+    const reportBody = JSON.stringify({ reason: "SPAM" });
+    const stubReq = new NextRequest("http://localhost:3000/api/v1/polls/7Kp9mQx/reports", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": String(Buffer.byteLength(reportBody)),
+      },
+      body: reportBody,
     });
-    const stubRes = await getStream(stubReq, { params: Promise.resolve({ id: "7Kp9mQx" }) });
+    const stubRes = await createReport(stubReq, { params: Promise.resolve({ id: "7Kp9mQx" }) });
     expect(stubRes.status).toBe(501);
     expect(stubRes.headers.get("X-Request-Id")).toBeTruthy();
   });
