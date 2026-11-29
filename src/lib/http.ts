@@ -51,6 +51,23 @@ export async function parseJsonBody<T = unknown>(req: NextRequest): Promise<T> {
   }
 }
 
+export async function parseBody<T extends z.ZodTypeAny>(
+  req: NextRequest,
+  schema: T,
+): Promise<z.infer<T>> {
+  const raw = await parseJsonBody(req);
+  return schema.parse(raw) as z.infer<T>;
+}
+
+export function parseQuery<T extends z.ZodTypeAny>(
+  url: string | URL,
+  schema: T,
+): z.infer<T> {
+  const parsedUrl = typeof url === "string" ? new URL(url) : url;
+  const queryObj = Object.fromEntries(parsedUrl.searchParams.entries());
+  return schema.parse(queryObj) as z.infer<T>;
+}
+
 export type HandlerResult = NextResponse | Response | ApiEnvelope;
 
 export type RouteHandler<TParams = Record<string, string>> = (
