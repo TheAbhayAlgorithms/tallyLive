@@ -7,16 +7,60 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum PollType {
+  SINGLE
+  MULTIPLE
+  RANKED
+  WORDCLOUD
+  FREETEXT
+}
+
+enum PollStatus {
+  DRAFT
+  OPEN
+  CLOSED
+}
+
+enum ResultsVisibility {
+  ALWAYS
+  AFTER_VOTE
+  AFTER_CLOSE
+  CREATOR_ONLY
+}
+
+enum RoundStatus {
+  PENDING
+  ACTIVE
+  REVEALED
+  CLOSED
+}
+
+enum ReportReason {
+  SPAM
+  HARASSMENT
+  HATE_SPEECH
+  MISINFORMATION
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWED
+  ACTIONED
+}
+
 model User {
-  id            String    @id @default(cuid())
+  id            String     @id @default(cuid())
+  email         String     @unique
   name          String?
-  email         String    @unique
-  emailVerified DateTime? @db.Timestamptz
+  emailVerified DateTime?  @db.Timestamptz
   image         String?
+  createdAt     DateTime   @default(now()) @db.Timestamptz
   accounts      Account[]
   sessions      Session[]
-  createdAt     DateTime  @default(now()) @db.Timestamptz
-  updatedAt     DateTime  @updatedAt @db.Timestamptz
+  polls         Poll[]
+  votes         Vote[]
+  auditLogs     AuditLog[]
 }
 
 model Account {
@@ -55,4 +99,143 @@ model VerificationToken {
   expires    DateTime @db.Timestamptz
 
   @@id([identifier, token])
+}
+
+model Poll {
+  id                 String            @id @default(cuid())
+  code               String            @unique @db.VarChar(7)
+  ownerId            String?
+  owner              User?             @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  adminKeyHash       String?
+  question           String            @db.VarChar(300)
+  description        String?           @db.VarChar(1000)
+  type               PollType          @default(SINGLE)
+  maxSelections      Int               @default(1)
+  status             PollStatus        @default(OPEN)
+  resultsVisibility  ResultsVisibility @default(ALWAYS)
+  requireLogin       Boolean           @default(false)
+  allowAnonymousName Boolean           @default(false)
+  opensAt            DateTime?         @db.Timestamptz
+  closesAt           DateTime?         @db.Timestamptz
+  closedAt           DateTime?         @db.Timestamptz
+  totalVotes         Int               @default(0)
+  version            Int               @default(1)
+  createdAt          DateTime          @default(now()) @db.Timestamptz
+  updatedAt          DateTime          @updatedAt @db.Timestamptz
+  deletedAt          DateTime?         @db.Timestamptz
+
+  options   Option[]
+  votes     Vote[]
+  rounds    Round[]
+  reports   Report[]
+  auditLogs AuditLog[]
+
+  @@index([ownerId, createdAt(sort: Desc)])
+  @@index([status, closesAt])
+  @@index([code])
+}
+
+model Option {
+  id        String       @id @default(cuid())
+  pollId    String
+  poll      Poll         @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  label     String       @db.VarChar(120)
+  position  Int
+  color     String?
+  voteCount Int          @default(0)
+  choices   VoteChoice[]
+
+  @@unique([pollId, position])
+  @@index([pollId, position])
+}
+
+model Vote {
+  id            String       @id @default(cuid())
+  pollId        String
+  poll          Poll         @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  voterId       String
+  userId        String?
+  user          User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ipHash        String?
+  userAgentHash String?
+  country       String?
+  createdAt     DateTime     @default(now()) @db.Timestamptz
+  choices       VoteChoice[]
+
+  @@unique([pollId, voterId])
+  @@index([pollId, createdAt])
+}
+
+model VoteChoice {
+  id             String  @id @default(cuid())
+  voteId         String
+  vote           Vote    @relation(fields: [voteId], references: [id], onDelete: Cascade)
+  optionId       String?
+  option         Option? @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  rank           Int?
+  text           String? @db.VarChar(80)
+  normalizedText String?
+
+  @@unique([voteId, optionId])
+  @@index([optionId])
+  @@index([normalizedText])
+}
+
+model Round {
+  id       String      @id @default(cuid())
+  pollId   String
+  poll     Poll        @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  index    Int
+  startsAt DateTime    @db.Timestamptz
+  endsAt   DateTime    @db.Timestamptz
+  revealAt DateTime?   @db.Timestamptz
+  status   RoundStatus @default(PENDING)
+
+  @@unique([pollId, index])
+}
+
+model Report {
+  id              String       @id @default(cuid())
+  pollId          String
+  poll            Poll         @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  reporterVoterId String
+  reason          ReportReason
+  note            String?
+  status          ReportStatus @default(OPEN)
+  createdAt       DateTime     @default(now()) @db.Timestamptz
+
+  @@index([status, createdAt])
+}
+
+model Template {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  title     String
+  category  String
+  payload   Json
+  isPublic  Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz
+}
+
+model IdempotencyKey {
+  key          String   @id
+  scope        String
+  responseHash String
+  responseBody Json
+  createdAt    DateTime @default(now()) @db.Timestamptz
+
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  pollId    String?
+  poll      Poll?    @relation(fields: [pollId], references: [id], onDelete: SetNull)
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  meta      Json
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([pollId, createdAt])
 }
