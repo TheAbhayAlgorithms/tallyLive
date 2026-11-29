@@ -1,0 +1,113 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PollStatus {
+  OPEN
+  CLOSED
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String?
+  email        String    @unique
+  emailVerified DateTime? @db.Timestamptz
+  image        String?
+  passwordHash String?
+  accounts     Account[]
+  sessions     Session[]
+  polls        Poll[]
+  createdAt    DateTime  @default(now()) @db.Timestamptz
+  updatedAt    DateTime  @updatedAt @db.Timestamptz
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  createdAt         DateTime @default(now()) @db.Timestamptz
+  updatedAt         DateTime @updatedAt @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime @db.Timestamptz
+  createdAt    DateTime @default(now()) @db.Timestamptz
+  updatedAt    DateTime @updatedAt @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime @db.Timestamptz
+
+  @@id([identifier, token])
+}
+
+model Poll {
+  id            String       @id @default(cuid())
+  slug          String       @unique
+  title         String
+  description   String?
+  status        PollStatus   @default(OPEN)
+  allowMultiple Boolean      @default(false)
+  expiresAt     DateTime?    @db.Timestamptz
+  closedAt      DateTime?    @db.Timestamptz
+  creatorId     String?
+  creator       User?        @relation(fields: [creatorId], references: [id], onDelete: SetNull)
+  options       PollOption[]
+  votes         Vote[]
+  createdAt     DateTime     @default(now()) @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @db.Timestamptz
+
+  @@index([creatorId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+}
+
+model PollOption {
+  id        String   @id @default(cuid())
+  pollId    String
+  poll      Poll     @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  label     String
+  position  Int
+  voteCount Int      @default(0)
+  votes     Vote[]
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([pollId, position])
+}
+
+model Vote {
+  id             String     @id @default(cuid())
+  pollId         String
+  poll           Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  optionId       String
+  option         PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  voterHash      String
+  dedupeKey      String     @unique
+  idempotencyKey String?
+  createdAt      DateTime   @default(now()) @db.Timestamptz
+
+  @@unique([pollId, idempotencyKey])
+  @@index([pollId, createdAt(sort: Desc)])
+}
