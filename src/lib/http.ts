@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import type { z } from "zod";
 import { AppError, toProblemJson, validation } from "@/lib/errors";
 
 export interface RequestContext {

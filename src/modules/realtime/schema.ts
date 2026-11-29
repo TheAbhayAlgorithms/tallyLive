@@ -1,0 +1,57 @@
+import { z } from "zod";
+import { PollIdSchema } from "@/modules/common/schema";
+import { PollStatusSchema } from "@/modules/polls/schema";
+import { ResultsSnapshotSchema } from "@/modules/votes/schema";
+
+const BaseSseEventSchema = z.object({
+  id: z.string().min(1),
+  ts: z.string().datetime({ offset: true }),
+});
+
+export const ResultsEventSchema = BaseSseEventSchema.extend({
+  type: z.literal("results"),
+  payload: ResultsSnapshotSchema,
+});
+
+export type ResultsEvent = z.infer<typeof ResultsEventSchema>;
+
+export const StatusEventSchema = BaseSseEventSchema.extend({
+  type: z.literal("status"),
+  payload: z.object({
+    pollId: PollIdSchema,
+    status: PollStatusSchema,
+    closedAt: z.string().datetime({ offset: true }).nullable(),
+  }),
+});
+
+export type StatusEvent = z.infer<typeof StatusEventSchema>;
+
+export const PresenceEventSchema = BaseSseEventSchema.extend({
+  type: z.literal("presence"),
+  payload: z.object({
+    pollId: PollIdSchema,
+    activeViewers: z.number().int().nonnegative(),
+  }),
+});
+
+export type PresenceEvent = z.infer<typeof PresenceEventSchema>;
+
+export const RoundEventSchema = BaseSseEventSchema.extend({
+  type: z.literal("round"),
+  payload: z.object({
+    pollId: PollIdSchema,
+    roundIndex: z.number().int().nonnegative(),
+    status: z.enum(["PENDING", "ACTIVE", "REVEALED", "CLOSED"]),
+  }),
+});
+
+export type RoundEvent = z.infer<typeof RoundEventSchema>;
+
+export const SseEventSchema = z.discriminatedUnion("type", [
+  ResultsEventSchema,
+  StatusEventSchema,
+  PresenceEventSchema,
+  RoundEventSchema,
+]);
+
+export type SseEvent = z.infer<typeof SseEventSchema>;
