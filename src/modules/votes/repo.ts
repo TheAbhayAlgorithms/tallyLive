@@ -27,7 +27,8 @@ export async function incrementVoteCounts(
   tx: Prisma.TransactionClient,
   params: { pollId: string; optionIds: string[] },
 ): Promise<void> {
-  for (const optionId of params.optionIds) {
+  const sortedOptionIds = [...params.optionIds].sort();
+  for (const optionId of sortedOptionIds) {
     await tx.$executeRaw`
       UPDATE "Option"
       SET "voteCount" = "voteCount" + 1
@@ -38,6 +39,7 @@ export async function incrementVoteCounts(
   await tx.$executeRaw`
     UPDATE "Poll"
     SET "totalVotes" = "totalVotes" + 1,
+        "version" = "version" + 1,
         "updatedAt" = NOW()
     WHERE "id" = ${params.pollId}
   `;
