@@ -1,10 +1,16 @@
+import { CreatePollForm } from "@/modules/polls/components/CreatePollForm";
+
 export default function HomePage() {
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-16">
-      <h1 className="text-3xl font-bold tracking-tight">PollPulse</h1>
-      <p className="mt-2 text-base text-[var(--muted-foreground)]">
-        Real-time polling platform scaffold is ready.
-      </p>
+    <main className="mx-auto min-h-screen max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
+      <header className="mx-auto mb-8 max-w-2xl space-y-1">
+        <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">PollPulse</h1>
+        <p className="text-sm text-slate-600">
+          Create a live poll in seconds and share it with a short link or QR code.
+        </p>
+      </header>
+
+      <CreatePollForm />
     </main>
   );
 }

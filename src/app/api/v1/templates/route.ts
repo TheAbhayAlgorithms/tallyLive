@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { notImplemented } from "@/lib/errors";
 import { parseQuery, withHandler } from "@/lib/http";
+import { listPublicTemplates } from "@/modules/polls/service";
 
 const TemplatesQuerySchema = z.object({
   category: z.string().optional(),
@@ -8,6 +8,13 @@ const TemplatesQuerySchema = z.object({
 });
 
 export const GET = withHandler(async (req) => {
-  parseQuery(req.url, TemplatesQuerySchema);
-  throw notImplemented("GET /api/v1/templates will be implemented in Feature 17");
+  const query = parseQuery(req.url, TemplatesQuerySchema);
+  const templates = await listPublicTemplates(query);
+
+  return {
+    data: templates,
+    headers: {
+      "Cache-Control": "public, max-age=3600",
+    },
+  };
 });
