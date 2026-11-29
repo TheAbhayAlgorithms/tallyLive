@@ -1,38 +1,11 @@
-import { z } from "zod";
 import type Redis from "ioredis";
 import { createRedisClient, redis } from "@/lib/redis";
-
-export const pollResultsPayloadSchema = z.object({
-  pollId: z.string(),
-  slug: z.string(),
-  status: z.enum(["OPEN", "CLOSED"]),
-  totalVotes: z.number().int().nonnegative(),
-  updatedAt: z.string(),
-  options: z.array(
-    z.object({
-      id: z.string(),
-      label: z.string(),
-      position: z.number().int(),
-      voteCount: z.number().int().nonnegative(),
-      percentage: z.number().min(0).max(100),
-    }),
-  ),
-});
-
-export type PollResultsPayload = z.infer<typeof pollResultsPayloadSchema>;
-
-export const realtimeEventSchema = z.object({
-  type: z.enum(["poll.updated", "poll.closed"]),
-  payload: pollResultsPayloadSchema,
-});
-
-export type RealtimeEvent = z.infer<typeof realtimeEventSchema>;
 
 export type Unsubscribe = () => Promise<void> | void;
 
 export interface RealtimeAdapter {
-  publish(channel: string, event: RealtimeEvent): Promise<void>;
-  subscribe(channel: string, onEvent: (event: RealtimeEvent) => void): Promise<Unsubscribe>;
+  publish<T = unknown>(channel: string, event: T): Promise<void>;
+  subscribe<T = unknown>(channel: string, onEvent: (event: T) => void): Promise<Unsubscribe>;
 }
 
 export class RedisRealtimeAdapter implements RealtimeAdapter {
@@ -42,18 +15,14 @@ export class RedisRealtimeAdapter implements RealtimeAdapter {
     this.pub = publisher;
   }
 
-  async publish(channel: string, event: RealtimeEvent): Promise<void> {
-    try {
-      if (this.pub.status === "wait") {
-        await this.pub.connect();
-      }
-      await this.pub.publish(channel, JSON.stringify(event));
-    } catch (err) {
-      console.error("Failed to publish realtime event:", err);
+  async publish<T = unknown>(channel: string, event: T): Promise<void> {
+    if (this.pub.status === "wait") {
+      await this.pub.connect();
     }
+    await this.pub.publish(channel, JSON.stringify(event));
   }
 
-  async subscribe(channel: string, onEvent: (event: RealtimeEvent) => void): Promise<Unsubscribe> {
+  async subscribe<T = unknown>(channel: string, onEvent: (event: T) => void): Promise<Unsubscribe> {
     const sub = createRedisClient();
     await sub.connect();
     await sub.subscribe(channel);
@@ -61,10 +30,7 @@ export class RedisRealtimeAdapter implements RealtimeAdapter {
     const listener = (msgChannel: string, message: string) => {
       if (msgChannel !== channel) return;
       try {
-        const parsed = realtimeEventSchema.safeParse(JSON.parse(message));
-        if (parsed.success) {
-          onEvent(parsed.data);
-        }
+        onEvent(JSON.parse(message) as T);
       } catch (err) {
         console.warn("Malformed realtime message:", err);
       }

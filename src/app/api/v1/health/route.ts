@@ -1,40 +1,34 @@
 import { db } from "@/lib/db";
-import { ok, withApiHandler } from "@/lib/http";
-import { redis } from "@/lib/redis";
+import { withHandler } from "@/lib/http";
+import { redisStore } from "@/lib/redis";
 
-export const GET = withApiHandler(async (_req, { ctx }) => {
-  let database: "up" | "down" = "down";
-  let redisStatus: "up" | "down" = "down";
+export const GET = withHandler(async () => {
+  let dbHealthy = false;
+  let redisHealthy = false;
 
   try {
     await db.$queryRaw`SELECT 1`;
-    database = "up";
+    dbHealthy = true;
   } catch {
-    database = "down";
+    dbHealthy = false;
   }
 
   try {
-    if (redis.status === "wait") {
-      await redis.connect();
-    }
-    const pong = await redis.ping();
-    redisStatus = pong === "PONG" ? "up" : "down";
+    const pong = await redisStore.ping();
+    redisHealthy = pong === "PONG";
   } catch {
-    redisStatus = "down";
+    redisHealthy = false;
   }
 
-  const healthy = database === "up" && redisStatus === "up";
+  const healthy = dbHealthy && redisHealthy;
 
-  return ok(
-    {
+  return {
+    status: healthy ? 200 : 503,
+    data: {
       status: healthy ? "ok" : "degraded",
-      database,
-      redis: redisStatus,
-      timestamp: new Date().toISOString(),
+      db: dbHealthy,
+      redis: redisHealthy,
+      time: new Date().toISOString(),
     },
-    {
-      status: healthy ? 200 : 503,
-      requestId: ctx.requestId,
-    },
-  );
+  };
 });

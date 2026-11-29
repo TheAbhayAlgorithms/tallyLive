@@ -21,109 +21,92 @@ export const problemJsonSchema = z.object({
 export type ProblemJson = z.infer<typeof problemJsonSchema>;
 
 export class AppError extends Error {
-  public readonly status: number;
   public readonly code: string;
-  public readonly type: string;
+  public readonly status: number;
+  public readonly detail: string;
+  public readonly fieldErrors: FieldError[];
   public readonly title: string;
-  public readonly errors: FieldError[];
+  public readonly type: string;
+  public readonly retryAfterSeconds?: number;
 
   constructor(params: {
-    status: number;
     code: string;
-    title: string;
+    status: number;
     detail: string;
+    fieldErrors?: FieldError[];
+    title?: string;
     type?: string;
-    errors?: FieldError[];
+    retryAfterSeconds?: number;
   }) {
     super(params.detail);
     this.name = "AppError";
-    this.status = params.status;
     this.code = params.code;
-    this.title = params.title;
+    this.status = params.status;
+    this.detail = params.detail;
+    this.fieldErrors = params.fieldErrors ?? [];
+    this.title = params.title ?? params.code;
     this.type = params.type ?? `https://pollpulse.dev/errors/${params.code.toLowerCase()}`;
-    this.errors = params.errors ?? [];
+    this.retryAfterSeconds = params.retryAfterSeconds;
   }
 }
 
-export class ValidationError extends AppError {
-  constructor(detail: string, errors: FieldError[] = []) {
-    super({
-      status: 400,
-      code: "VALIDATION_ERROR",
-      title: "Validation Failed",
-      detail,
-      errors,
-    });
-  }
+export function validation(detail: string, fieldErrors: FieldError[] = []): AppError {
+  return new AppError({
+    code: "VALIDATION_ERROR",
+    status: 400,
+    title: "Validation Failed",
+    detail,
+    fieldErrors,
+  });
 }
 
-export class UnauthorizedError extends AppError {
-  constructor(detail = "Authentication is required") {
-    super({
-      status: 401,
-      code: "UNAUTHORIZED",
-      title: "Unauthorized",
-      detail,
-    });
-  }
+export function unauthorized(detail = "Authentication is required"): AppError {
+  return new AppError({
+    code: "UNAUTHORIZED",
+    status: 401,
+    title: "Unauthorized",
+    detail,
+  });
 }
 
-export class ForbiddenError extends AppError {
-  constructor(detail = "You do not have permission to perform this action") {
-    super({
-      status: 403,
-      code: "FORBIDDEN",
-      title: "Forbidden",
-      detail,
-    });
-  }
+export function forbidden(detail = "You do not have permission to perform this action"): AppError {
+  return new AppError({
+    code: "FORBIDDEN",
+    status: 403,
+    title: "Forbidden",
+    detail,
+  });
 }
 
-export class NotFoundError extends AppError {
-  constructor(detail = "Resource not found") {
-    super({
-      status: 404,
-      code: "NOT_FOUND",
-      title: "Not Found",
-      detail,
-    });
-  }
+export function notFound(detail = "Resource not found"): AppError {
+  return new AppError({
+    code: "NOT_FOUND",
+    status: 404,
+    title: "Not Found",
+    detail,
+  });
 }
 
-export class ConflictError extends AppError {
-  constructor(detail: string, code = "CONFLICT") {
-    super({
-      status: 409,
-      code,
-      title: "Conflict",
-      detail,
-    });
-  }
+export function conflict(detail: string, code = "CONFLICT"): AppError {
+  return new AppError({
+    code,
+    status: 409,
+    title: "Conflict",
+    detail,
+  });
 }
 
-export class GoneError extends AppError {
-  constructor(detail: string, code = "POLL_CLOSED") {
-    super({
-      status: 410,
-      code,
-      title: "Poll Closed",
-      detail,
-    });
-  }
-}
-
-export class RateLimitError extends AppError {
-  public readonly retryAfterSeconds: number;
-
-  constructor(retryAfterSeconds: number, detail = "Too many requests. Please try again later.") {
-    super({
-      status: 429,
-      code: "RATE_LIMIT_EXCEEDED",
-      title: "Too Many Requests",
-      detail,
-    });
-    this.retryAfterSeconds = retryAfterSeconds;
-  }
+export function rateLimited(
+  retryAfterSeconds = 60,
+  detail = "Too many requests. Please try again later.",
+): AppError {
+  return new AppError({
+    code: "RATE_LIMIT_EXCEEDED",
+    status: 429,
+    title: "Too Many Requests",
+    detail,
+    retryAfterSeconds,
+  });
 }
 
 export function zodErrorToFieldErrors(error: z.ZodError): FieldError[] {
@@ -141,9 +124,9 @@ export function toProblemJson(err: unknown, requestId: string): ProblemJson {
       title: err.title,
       status: err.status,
       code: err.code,
-      detail: err.message,
+      detail: err.detail,
       requestId,
-      errors: err.errors,
+      errors: err.fieldErrors,
     };
   }
 

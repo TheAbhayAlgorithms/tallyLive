@@ -1,30 +1,34 @@
 import { z } from "zod";
 
-const envSchema = z.object({
+export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  DATABASE_URL: z
-    .string()
-    .min(1)
-    .default("postgresql://postgres:postgres@localhost:5432/pollpulse?schema=public"),
-  REDIS_URL: z.string().min(1).default("redis://127.0.0.1:6379"),
-  AUTH_SECRET: z.string().min(16).default("pollpulse-dev-secret-change-in-production"),
-  VOTER_HASH_SALT: z.string().min(8).default("pollpulse-dev-voter-salt"),
-  FEATURE_QR_CODE_SHARING: z.enum(["true", "false"]).default("true"),
-  FEATURE_SSE_LIVE_UPDATES: z.enum(["true", "false"]).default("true"),
-  FEATURE_RATE_LIMITING: z.enum(["true", "false"]).default("true"),
-  FEATURE_OPENAPI_DOCS: z.enum(["true", "false"]).default("true"),
-  FEATURE_ANONYMOUS_POLL_CREATION: z.enum(["true", "false"]).default("true"),
+  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  REDIS_URL: z.string().min(1, "REDIS_URL is required"),
+  AUTH_SECRET: z.string().min(16, "AUTH_SECRET must be at least 16 characters"),
+  AUTH_GITHUB_ID: z.string().optional().default(""),
+  AUTH_GITHUB_SECRET: z.string().optional().default(""),
+  AUTH_GOOGLE_ID: z.string().optional().default(""),
+  AUTH_GOOGLE_SECRET: z.string().optional().default(""),
+  VOTER_COOKIE_SECRET: z.string().min(16, "VOTER_COOKIE_SECRET must be at least 16 characters"),
+  APP_URL: z.string().url("APP_URL must be a valid URL"),
+  REALTIME_DRIVER: z.enum(["sse", "supabase", "pusher"]).default("sse"),
+  RATE_LIMIT_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
 });
 
 export type Env = z.infer<typeof envSchema>;
 
-function loadEnv(): Env {
-  const parsed = envSchema.safeParse(process.env);
+export function parseEnv(rawEnv: Record<string, string | undefined> = process.env): Env {
+  const parsed = envSchema.safeParse(rawEnv);
   if (!parsed.success) {
-    console.error("Invalid environment variables:", parsed.error.flatten().fieldErrors);
-    throw new Error("Invalid environment variables");
+    const details = parsed.error.issues
+      .map((issue) => `  - ${issue.path.join(".") || "env"}: ${issue.message}`)
+      .join("\n");
+    throw new Error(`Invalid environment configuration:\n${details}`);
   }
   return parsed.data;
 }
 
-export const env = loadEnv();
+export const env: Env = parseEnv();
