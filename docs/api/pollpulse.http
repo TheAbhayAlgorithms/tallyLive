@@ -1,0 +1,100 @@
+@baseUrl = http://localhost:3000/api/v1
+@pollId = 7Kp9mQx
+@adminKey = replace-with-admin-key
+
+### Health check
+GET {{baseUrl}}/health
+
+### OpenAPI 3.1 spec
+GET {{baseUrl}}/openapi.json
+
+### Create a poll
+POST {{baseUrl}}/polls
+Content-Type: application/json
+Idempotency-Key: 11111111-2222-4333-8444-555555555555
+
+{
+  "question": "Which runtime should we use?",
+  "type": "SINGLE",
+  "options": [
+    { "label": "Node.js 22" },
+    { "label": "Bun" }
+  ]
+}
+
+### List my polls
+GET {{baseUrl}}/polls?limit=20
+
+### Get poll for voting
+GET {{baseUrl}}/polls/{{pollId}}
+
+### Edit poll
+PATCH {{baseUrl}}/polls/{{pollId}}
+Content-Type: application/json
+X-Admin-Key: {{adminKey}}
+
+{
+  "question": "Updated poll question?"
+}
+
+### Delete poll
+DELETE {{baseUrl}}/polls/{{pollId}}
+X-Admin-Key: {{adminKey}}
+
+### Close poll now
+POST {{baseUrl}}/polls/{{pollId}}/close
+X-Admin-Key: {{adminKey}}
+
+### Reopen poll
+POST {{baseUrl}}/polls/{{pollId}}/reopen
+Content-Type: application/json
+X-Admin-Key: {{adminKey}}
+
+{}
+
+### Cast a vote
+POST {{baseUrl}}/polls/{{pollId}}/votes
+Content-Type: application/json
+Idempotency-Key: 22222222-3333-4444-8555-666666666666
+
+{
+  "kind": "single",
+  "optionId": "cm3x9a1b20000abc123def456"
+}
+
+### Get results snapshot
+GET {{baseUrl}}/polls/{{pollId}}/results
+
+### Live SSE stream
+GET {{baseUrl}}/polls/{{pollId}}/stream
+Accept: text/event-stream
+
+### Export poll results
+GET {{baseUrl}}/polls/{{pollId}}/export?format=csv
+X-Admin-Key: {{adminKey}}
+
+### Poll insights
+GET {{baseUrl}}/polls/{{pollId}}/insights?granularity=hour
+X-Admin-Key: {{adminKey}}
+
+### Report a poll
+POST {{baseUrl}}/polls/{{pollId}}/reports
+Content-Type: application/json
+
+{
+  "reason": "SPAM",
+  "note": "Suspicious repeated links"
+}
+
+### Start a timed round
+POST {{baseUrl}}/polls/{{pollId}}/rounds
+Content-Type: application/json
+X-Admin-Key: {{adminKey}}
+
+{
+  "durationSec": 30,
+  "revealDelaySec": 3
+}
+
+### Public templates
+GET {{baseUrl}}/templates
