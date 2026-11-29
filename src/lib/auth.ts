@@ -28,6 +28,7 @@ if (env.AUTH_GOOGLE_ID && env.AUTH_GOOGLE_SECRET) {
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(db),
   secret: env.AUTH_SECRET,
+  trustHost: true,
   session: { strategy: "jwt" },
   providers,
   callbacks: {
