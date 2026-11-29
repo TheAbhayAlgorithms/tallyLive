@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 export const fieldErrorSchema = z.object({
-  field: z.string(),
+  path: z.string(),
   message: z.string(),
-  code: z.string().optional(),
+  code: z.string(),
 });
 
 export type FieldError = z.infer<typeof fieldErrorSchema>;
@@ -15,10 +15,33 @@ export const problemJsonSchema = z.object({
   code: z.string(),
   detail: z.string(),
   requestId: z.string(),
-  errors: z.array(fieldErrorSchema),
+  errors: z.array(fieldErrorSchema).optional(),
 });
 
 export type ProblemJson = z.infer<typeof problemJsonSchema>;
+
+export const ERROR_CODES = [
+  "VALIDATION_FAILED",
+  "POLL_NOT_FOUND",
+  "POLL_CLOSED",
+  "POLL_NOT_OPEN_YET",
+  "ALREADY_VOTED",
+  "LOGIN_REQUIRED",
+  "FORBIDDEN",
+  "OPTION_INVALID",
+  "TOO_MANY_SELECTIONS",
+  "RATE_LIMITED",
+  "IDEMPOTENCY_CONFLICT",
+  "RESULTS_HIDDEN",
+  "PAYLOAD_TOO_LARGE",
+  "UNSUPPORTED_MEDIA_TYPE",
+  "BAD_REQUEST",
+  "POLL_DELETED",
+  "NOT_IMPLEMENTED",
+  "INTERNAL",
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
 
 export class AppError extends Error {
   public readonly code: string;
@@ -45,26 +68,35 @@ export class AppError extends Error {
     this.detail = params.detail;
     this.fieldErrors = params.fieldErrors ?? [];
     this.title = params.title ?? params.code;
-    this.type = params.type ?? `https://pollpulse.dev/errors/${params.code.toLowerCase()}`;
+    this.type = params.type ?? `https://pollpulse.dev/errors/${params.code}`;
     this.retryAfterSeconds = params.retryAfterSeconds;
   }
 }
 
-export function validation(detail: string, fieldErrors: FieldError[] = []): AppError {
+export function badRequest(detail = "Malformed request"): AppError {
   return new AppError({
-    code: "VALIDATION_ERROR",
+    code: "BAD_REQUEST",
     status: 400,
+    title: "Bad Request",
+    detail,
+  });
+}
+
+export function validation(detail = "Validation failed", fieldErrors: FieldError[] = []): AppError {
+  return new AppError({
+    code: "VALIDATION_FAILED",
+    status: 422,
     title: "Validation Failed",
     detail,
     fieldErrors,
   });
 }
 
-export function unauthorized(detail = "Authentication is required"): AppError {
+export function unauthorized(detail = "Login is required"): AppError {
   return new AppError({
-    code: "UNAUTHORIZED",
+    code: "LOGIN_REQUIRED",
     status: 401,
-    title: "Unauthorized",
+    title: "Login Required",
     detail,
   });
 }
@@ -78,20 +110,47 @@ export function forbidden(detail = "You do not have permission to perform this a
   });
 }
 
-export function notFound(detail = "Resource not found"): AppError {
+export function notFound(detail = "Poll not found", code = "POLL_NOT_FOUND"): AppError {
   return new AppError({
-    code: "NOT_FOUND",
+    code,
     status: 404,
     title: "Not Found",
     detail,
   });
 }
 
-export function conflict(detail: string, code = "CONFLICT"): AppError {
+export function conflict(detail: string, code = "ALREADY_VOTED"): AppError {
   return new AppError({
     code,
     status: 409,
     title: "Conflict",
+    detail,
+  });
+}
+
+export function gone(detail = "Poll has been deleted"): AppError {
+  return new AppError({
+    code: "POLL_DELETED",
+    status: 410,
+    title: "Gone",
+    detail,
+  });
+}
+
+export function payloadTooLarge(detail = "Request body exceeds 16 KB limit"): AppError {
+  return new AppError({
+    code: "PAYLOAD_TOO_LARGE",
+    status: 413,
+    title: "Payload Too Large",
+    detail,
+  });
+}
+
+export function unsupportedMediaType(detail = "Content-Type must be application/json"): AppError {
+  return new AppError({
+    code: "UNSUPPORTED_MEDIA_TYPE",
+    status: 415,
+    title: "Unsupported Media Type",
     detail,
   });
 }
@@ -101,7 +160,7 @@ export function rateLimited(
   detail = "Too many requests. Please try again later.",
 ): AppError {
   return new AppError({
-    code: "RATE_LIMIT_EXCEEDED",
+    code: "RATE_LIMITED",
     status: 429,
     title: "Too Many Requests",
     detail,
@@ -109,9 +168,18 @@ export function rateLimited(
   });
 }
 
+export function notImplemented(detail = "This endpoint is not implemented yet"): AppError {
+  return new AppError({
+    code: "NOT_IMPLEMENTED",
+    status: 501,
+    title: "Not Implemented",
+    detail,
+  });
+}
+
 export function zodErrorToFieldErrors(error: z.ZodError): FieldError[] {
   return error.issues.map((issue) => ({
-    field: issue.path.join(".") || "body",
+    path: issue.path.join(".") || "body",
     message: issue.message,
     code: issue.code,
   }));
@@ -126,16 +194,16 @@ export function toProblemJson(err: unknown, requestId: string): ProblemJson {
       code: err.code,
       detail: err.detail,
       requestId,
-      errors: err.fieldErrors,
+      ...(err.fieldErrors.length > 0 ? { errors: err.fieldErrors } : {}),
     };
   }
 
   if (err instanceof z.ZodError) {
     return {
-      type: "https://pollpulse.dev/errors/validation_error",
+      type: "https://pollpulse.dev/errors/VALIDATION_FAILED",
       title: "Validation Failed",
-      status: 400,
-      code: "VALIDATION_ERROR",
+      status: 422,
+      code: "VALIDATION_FAILED",
       detail: "Request validation failed",
       requestId,
       errors: zodErrorToFieldErrors(err),
@@ -143,12 +211,11 @@ export function toProblemJson(err: unknown, requestId: string): ProblemJson {
   }
 
   return {
-    type: "https://pollpulse.dev/errors/internal_error",
+    type: "https://pollpulse.dev/errors/INTERNAL",
     title: "Internal Server Error",
     status: 500,
-    code: "INTERNAL_ERROR",
+    code: "INTERNAL",
     detail: "An unexpected error occurred",
     requestId,
-    errors: [],
   };
 }

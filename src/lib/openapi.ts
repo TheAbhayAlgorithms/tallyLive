@@ -16,6 +16,7 @@ import {
   PollCodeSchema,
   PollIdSchema,
   PollPublicSchema,
+  PollStatusSchema,
   PresenceEventSchema,
   ProblemDetailsSchema,
   ResultsEventSchema,
@@ -53,6 +54,23 @@ export function registerRoute(config: RouteConfig): void {
   openApiRegistry.registerPath(config);
 }
 
+const ProblemResponse = {
+  description: "RFC 9457 Problem Details",
+  content: {
+    "application/problem+json": {
+      schema: ProblemDetailsSchema,
+    },
+  },
+};
+
+const IdOrCodeParamSchema = z.object({
+  id: z.string().min(1).openapi({ description: "Poll ID or 7-character short code" }),
+});
+
+const AdminKeyHeaderSchema = z.object({
+  "X-Admin-Key": z.string().optional(),
+});
+
 registerRoute({
   method: "get",
   path: "/api/v1/health",
@@ -74,14 +92,345 @@ registerRoute({
         },
       },
     },
-    503: {
-      description: "One or more dependencies are degraded",
+    503: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/openapi.json",
+  summary: "OpenAPI 3.1 specification",
+  tags: ["System"],
+  responses: {
+    200: {
+      description: "OpenAPI 3.1 JSON document",
+    },
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls",
+  summary: "Create a poll",
+  tags: ["Polls"],
+  request: {
+    headers: z.object({ "Idempotency-Key": z.string().min(16).max(64).optional() }),
+    body: { required: true, content: { "application/json": { schema: CreatePollInputSchema } } },
+  },
+  responses: {
+    201: {
+      description: "Poll created",
+      content: { "application/json": { schema: z.object({ data: PollAdminSchema }) } },
+    },
+    400: ProblemResponse,
+    409: ProblemResponse,
+    422: ProblemResponse,
+    429: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/polls",
+  summary: "List my polls",
+  tags: ["Polls"],
+  request: {
+    query: z.object({
+      cursor: CursorSchema.optional(),
+      limit: LimitSchema.optional(),
+      status: PollStatusSchema.optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: "Paginated polls list",
       content: {
-        "application/problem+json": {
-          schema: ProblemDetailsSchema,
+        "application/json": {
+          schema: z.object({
+            data: z.array(PollAdminSchema),
+            meta: z.object({ nextCursor: z.string().nullable(), limit: z.number().int() }),
+          }),
         },
       },
     },
+    400: ProblemResponse,
+    401: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/polls/{id}",
+  summary: "Get poll for voting",
+  tags: ["Polls"],
+  request: { params: IdOrCodeParamSchema },
+  responses: {
+    200: {
+      description: "Poll public payload with viewer state",
+      content: { "application/json": { schema: z.object({ data: PollPublicSchema }) } },
+    },
+    304: { description: "Not Modified" },
+    404: ProblemResponse,
+    410: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "patch",
+  path: "/api/v1/polls/{id}",
+  summary: "Edit poll",
+  tags: ["Polls"],
+  request: {
+    params: IdOrCodeParamSchema,
+    headers: AdminKeyHeaderSchema,
+    body: { required: true, content: { "application/json": { schema: UpdatePollInputSchema } } },
+  },
+  responses: {
+    200: {
+      description: "Poll updated",
+      content: { "application/json": { schema: z.object({ data: PollAdminSchema }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+    422: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "delete",
+  path: "/api/v1/polls/{id}",
+  summary: "Soft delete poll",
+  tags: ["Polls"],
+  request: { params: IdOrCodeParamSchema, headers: AdminKeyHeaderSchema },
+  responses: {
+    204: { description: "Poll deleted" },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls/{id}/close",
+  summary: "Close poll now",
+  tags: ["Polls"],
+  request: { params: IdOrCodeParamSchema, headers: AdminKeyHeaderSchema },
+  responses: {
+    200: {
+      description: "Poll closed",
+      content: { "application/json": { schema: z.object({ data: PollAdminSchema }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls/{id}/reopen",
+  summary: "Reopen poll",
+  tags: ["Polls"],
+  request: {
+    params: IdOrCodeParamSchema,
+    headers: AdminKeyHeaderSchema,
+    body: {
+      required: false,
+      content: {
+        "application/json": { schema: z.object({ closesAt: IsoDateSchema.optional() }) },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Poll reopened",
+      content: { "application/json": { schema: z.object({ data: PollAdminSchema }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls/{id}/votes",
+  summary: "Cast a vote",
+  tags: ["Votes"],
+  request: {
+    params: IdOrCodeParamSchema,
+    headers: z.object({ "Idempotency-Key": z.string().min(16).max(64).optional() }),
+    body: { required: true, content: { "application/json": { schema: CastVoteInputSchema } } },
+  },
+  responses: {
+    201: {
+      description: "Vote recorded",
+      content: { "application/json": { schema: z.object({ data: CastVoteResultSchema }) } },
+    },
+    401: ProblemResponse,
+    404: ProblemResponse,
+    409: ProblemResponse,
+    422: ProblemResponse,
+    429: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/polls/{id}/results",
+  summary: "Get results snapshot",
+  tags: ["Votes"],
+  request: { params: IdOrCodeParamSchema },
+  responses: {
+    200: {
+      description: "Results snapshot",
+      content: { "application/json": { schema: z.object({ data: ResultsSnapshotSchema }) } },
+    },
+    304: { description: "Not Modified" },
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/polls/{id}/stream",
+  summary: "Subscribe to live SSE events",
+  tags: ["Realtime"],
+  request: { params: IdOrCodeParamSchema },
+  responses: {
+    200: { description: "text/event-stream" },
+    404: ProblemResponse,
+    429: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/polls/{id}/export",
+  summary: "Export poll results",
+  tags: ["Export"],
+  request: {
+    params: IdOrCodeParamSchema,
+    headers: AdminKeyHeaderSchema,
+    query: z.object({ format: z.enum(["csv", "json", "xlsx"]).default("csv") }),
+  },
+  responses: {
+    200: { description: "Exported file or JSON payload" },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/polls/{id}/insights",
+  summary: "Get poll analytics",
+  tags: ["Insights"],
+  request: {
+    params: IdOrCodeParamSchema,
+    headers: AdminKeyHeaderSchema,
+    query: z.object({
+      granularity: z.enum(["minute", "hour", "day"]).default("hour"),
+    }),
+  },
+  responses: {
+    200: {
+      description: "Analytics summary",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls/{id}/reports",
+  summary: "Report a poll",
+  tags: ["Moderation"],
+  request: {
+    params: IdOrCodeParamSchema,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({
+            reason: z.enum(["SPAM", "HARASSMENT", "HATE_SPEECH", "MISINFORMATION", "OTHER"]),
+            note: z.string().max(500).optional(),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Report submitted",
+      content: {
+        "application/json": { schema: z.object({ data: z.object({ id: z.string() }) }) },
+      },
+    },
+    404: ProblemResponse,
+    422: ProblemResponse,
+    429: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/templates",
+  summary: "List public poll templates",
+  tags: ["Templates"],
+  request: {
+    query: z.object({
+      category: z.string().optional(),
+      q: z.string().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: "List of public templates",
+      content: {
+        "application/json": {
+          schema: z.object({ data: z.array(z.record(z.unknown())) }),
+        },
+      },
+    },
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls/{id}/rounds",
+  summary: "Start a timed round",
+  tags: ["Rounds"],
+  request: {
+    params: IdOrCodeParamSchema,
+    headers: AdminKeyHeaderSchema,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({
+            durationSec: z.number().int().min(5).max(300),
+            revealDelaySec: z.number().int().min(0).max(10).default(3),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Round started",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
   },
 });
 
