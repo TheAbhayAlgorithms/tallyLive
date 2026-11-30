@@ -152,6 +152,7 @@ export const UpdatePollInputSchema = z
     closesAt: IsoDateSchema.nullable().optional(),
     maxSelections: z.number().int().min(1).optional(),
     options: z.array(CreatePollOptionSchema).optional(),
+    version: z.number().int().positive().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.options !== undefined) {
@@ -253,6 +254,27 @@ export const PollAdminSchema = PollPublicSchema.extend({
   createdAt: z.string().datetime({ offset: true }),
   reportCount: z.number().int().nonnegative(),
   adminUrl: z.string().url(),
+  version: z.number().int().positive().optional(),
+  allowAnonymousName: z.boolean().optional(),
 });
 
 export type PollAdmin = z.infer<typeof PollAdminSchema>;
+
+export const DASHBOARD_STATUS_FILTERS = ["ALL", "LIVE", "SCHEDULED", "CLOSED", "TRASH"] as const;
+export const DashboardStatusFilterSchema = z.enum(DASHBOARD_STATUS_FILTERS);
+export type DashboardStatusFilter = z.infer<typeof DashboardStatusFilterSchema>;
+
+export const DASHBOARD_SORTS = ["newest", "most_votes", "closing_soon"] as const;
+export const DashboardSortSchema = z.enum(DASHBOARD_SORTS);
+export type DashboardSort = z.infer<typeof DashboardSortSchema>;
+
+export const AuditLogEntrySchema = z.object({
+  id: z.string(),
+  pollId: z.string().nullable(),
+  actorId: z.string().nullable(),
+  action: z.string(),
+  meta: z.record(z.string(), z.unknown()),
+  createdAt: z.string().datetime({ offset: true }),
+});
+
+export type AuditLogEntry = z.infer<typeof AuditLogEntrySchema>;

@@ -1,5 +1,6 @@
-import type { PollStatus, PollType, ResultsVisibility } from "@prisma/client";
+import type { PollStatus, PollType, Prisma, ResultsVisibility } from "@prisma/client";
 import { db } from "@/lib/db";
+import type { DashboardSort, DashboardStatusFilter } from "@/modules/polls/schema";
 
 export interface CreatePollRepoInput {
   code: string;
@@ -202,4 +203,173 @@ export async function closeExpiredPolls(now: Date = new Date()): Promise<{ count
   });
 
   return { count: result.count };
+}
+
+export async function getPollByIdOrCodeEvenDeleted(
+  idOrCode: string,
+): Promise<(PollWithOptions & { adminKeyHash: string | null }) | null> {
+  return db.poll.findFirst({
+    where: {
+      OR: [{ id: idOrCode }, { code: idOrCode }],
+    },
+    select: {
+      ...pollWithOptionsSelect,
+      adminKeyHash: true,
+    },
+  });
+}
+
+export async function listPollsForDashboard(params: {
+  ownerId: string;
+  status?: DashboardStatusFilter;
+  q?: string;
+  sort?: DashboardSort;
+  limit?: number;
+  cursor?: string;
+  now?: Date;
+}): Promise<PaginatedPollsResult> {
+  const limit = Math.min(Math.max(params.limit ?? 20, 1), 100);
+  const now = params.now ?? new Date();
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const statusFilter = params.status ?? "ALL";
+
+  const where: Prisma.PollWhereInput = {
+    ownerId: params.ownerId,
+  };
+
+  if (statusFilter === "TRASH") {
+    where.deletedAt = { not: null, gte: thirtyDaysAgo };
+  } else {
+    where.deletedAt = null;
+    if (statusFilter === "LIVE") {
+      where.status = "OPEN";
+      where.OR = [{ closesAt: null }, { closesAt: { gt: now } }];
+    } else if (statusFilter === "SCHEDULED") {
+      where.status = "DRAFT";
+    } else if (statusFilter === "CLOSED") {
+      where.OR = [
+        { status: "CLOSED" },
+        { status: "OPEN", closesAt: { lte: now } },
+      ];
+    }
+  }
+
+  const trimmedQ = params.q?.trim();
+  if (trimmedQ) {
+    const searchCond: Prisma.PollWhereInput = {
+      OR: [
+        { question: { contains: trimmedQ, mode: "insensitive" } },
+        { code: { contains: trimmedQ, mode: "insensitive" } },
+      ],
+    };
+    where.AND = Array.isArray(where.AND) ? [...where.AND, searchCond] : [searchCond];
+  }
+
+  let orderBy: Prisma.PollOrderByWithRelationInput[];
+  switch (params.sort) {
+    case "most_votes":
+      orderBy = [{ totalVotes: "desc" }, { createdAt: "desc" }, { id: "desc" }];
+      break;
+    case "closing_soon":
+      orderBy = [{ closesAt: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }];
+      break;
+    case "newest":
+    default:
+      orderBy = [{ createdAt: "desc" }, { id: "desc" }];
+      break;
+  }
+
+  const rows = await db.poll.findMany({
+    where,
+    take: limit + 1,
+    ...(params.cursor ? { cursor: { id: params.cursor }, skip: 1 } : {}),
+    orderBy,
+    select: pollWithOptionsSelect,
+  });
+
+  const hasMore = rows.length > limit;
+  const items = hasMore ? rows.slice(0, limit) : rows;
+  const last = items.at(-1);
+  const nextCursor = hasMore && last ? last.id : null;
+
+  return { items, nextCursor, hasMore };
+}
+
+export async function getDashboardSummary(
+  ownerId: string,
+  now: Date = new Date(),
+): Promise<{
+  totalPolls: number;
+  totalVotesThisWeek: number;
+  livePollsNow: number;
+}> {
+  const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  const [totalPolls, livePollsNow, totalVotesThisWeek] = await Promise.all([
+    db.poll.count({
+      where: { ownerId, deletedAt: null },
+    }),
+    db.poll.count({
+      where: {
+        ownerId,
+        deletedAt: null,
+        status: "OPEN",
+        OR: [{ closesAt: null }, { closesAt: { gt: now } }],
+      },
+    }),
+    db.vote.count({
+      where: {
+        createdAt: { gte: weekAgo },
+        poll: { ownerId, deletedAt: null },
+      },
+    }),
+  ]);
+
+  return { totalPolls, totalVotesThisWeek, livePollsNow };
+}
+
+export async function listOpenPollIdsByOwner(
+  ownerId: string,
+  now: Date = new Date(),
+): Promise<string[]> {
+  const rows = await db.poll.findMany({
+    where: {
+      ownerId,
+      deletedAt: null,
+      status: "OPEN",
+      OR: [{ closesAt: null }, { closesAt: { gt: now } }],
+    },
+    select: { id: true },
+    take: 200,
+    orderBy: { createdAt: "desc" },
+  });
+  return rows.map((r) => r.id);
+}
+
+export async function listAuditLogsForPoll(
+  pollId: string,
+  limit = 50,
+): Promise<
+  Array<{
+    id: string;
+    pollId: string | null;
+    actorId: string | null;
+    action: string;
+    meta: unknown;
+    createdAt: Date;
+  }>
+> {
+  return db.auditLog.findMany({
+    where: { pollId },
+    orderBy: { createdAt: "desc" },
+    take: Math.min(Math.max(limit, 1), 100),
+    select: {
+      id: true,
+      pollId: true,
+      actorId: true,
+      action: true,
+      meta: true,
+      createdAt: true,
+    },
+  });
 }
