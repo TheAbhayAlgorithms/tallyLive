@@ -19,7 +19,7 @@ test.describe("Feature 3 — Live SSE updates across contexts", () => {
     await expect(creatorPage).toHaveURL(/\/p\/[1-9A-HJ-NP-Za-km-z]{7}$/);
 
     const pollUrl = creatorPage.url();
-    await expect(creatorPage.getByText("0 votes")).toBeVisible();
+    await expect(creatorPage.locator("header").getByText("0 votes")).toBeVisible();
 
     // Second browser context votes
     const voterCtx = await browser.newContext();
@@ -30,7 +30,7 @@ test.describe("Feature 3 — Live SSE updates across contexts", () => {
     await expect(voterPage.getByText("Thanks, you voted!")).toBeVisible();
 
     // First context updates live via SSE without reload
-    await expect(creatorPage.getByText("1 vote")).toBeVisible({ timeout: 3000 });
+    await expect(creatorPage.locator("header").getByText("1 vote")).toBeVisible({ timeout: 3000 });
     await expect(creatorPage.getByText("1 (100%)")).toBeVisible({ timeout: 3000 });
 
     await creatorCtx.close();

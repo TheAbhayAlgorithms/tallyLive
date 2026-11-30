@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { motion } from "framer-motion";
-import { Check, CheckCircle2, Clock, Lock, WifiOff } from "lucide-react";
+import { Check, CheckCircle2, Clock, Eye, Lock, WifiOff } from "lucide-react";
 import type { CastVoteInput, CastVoteResult, PollPublic, ResultsSnapshot } from "@/contracts";
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
+import { ResultsBars } from "@/modules/votes/components/ResultsBars";
 
 function formatRemaining(ms: number): string {
   if (ms <= 0) return "Closed";
@@ -13,9 +13,9 @@ function formatRemaining(ms: number): string {
   const hours = Math.floor((totalSec % 86400) / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
   const secs = totalSec % 60;
-  if (days > 0) return `Closes in ${days}d ${hours}h`;
-  if (hours > 0) return `Closes in ${hours}h ${mins}m`;
-  return `Closes in ${mins}m ${secs}s`;
+  if (days > 0) return `Closing in ${days}d ${hours}h`;
+  if (hours > 0) return `Closing in ${hours}h ${mins}m`;
+  return `Closing in ${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 export function PollVoteView({
@@ -34,6 +34,8 @@ export function PollVoteView({
     enabled: poll.viewer.canSeeResults,
   });
   const results = live.snapshot ?? votedSnapshot;
+  const effectiveStatus = live.status ?? poll.status;
+
   const [selectedIds, setSelectedIds] = React.useState<string[]>(initialPoll.viewer.votedOptionIds);
   const [textAnswer, setTextAnswer] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -59,8 +61,8 @@ export function PollVoteView({
   }, []);
 
   React.useEffect(() => {
-    if (!poll.closesAt || poll.status === "CLOSED") {
-      setCountdownText(poll.status === "CLOSED" ? "Closed" : null);
+    if (!poll.closesAt || effectiveStatus === "CLOSED") {
+      setCountdownText(effectiveStatus === "CLOSED" ? "Closed" : null);
       return;
     }
     const closesMs = new Date(poll.closesAt).getTime();
@@ -68,7 +70,7 @@ export function PollVoteView({
     update();
     const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
-  }, [poll.closesAt, poll.status]);
+  }, [poll.closesAt, effectiveStatus]);
 
   const submitVote = React.useCallback(
     async (payload: CastVoteInput) => {
@@ -81,7 +83,6 @@ export function PollVoteView({
       setSubmitting(true);
       setErrorMsg(null);
 
-      // Optimistic state
       const previousPoll = poll;
       const optimisticOptionIds =
         payload.kind === "single"
@@ -123,7 +124,6 @@ export function PollVoteView({
             return;
           }
 
-          // Roll back optimistic state
           setPoll(previousPoll);
           setErrorMsg(problem?.detail ?? "Could not submit your vote. Please try again.");
           setSubmitting(false);
@@ -158,14 +158,10 @@ export function PollVoteView({
   }, [isOnline, queuedPayload, submitting, submitVote]);
 
   function toggleOption(optionId: string) {
-    if (poll.viewer.hasVoted || poll.status !== "OPEN") return;
+    if (poll.viewer.hasVoted || effectiveStatus !== "OPEN") return;
     if (poll.type === "SINGLE") {
       setSelectedIds([optionId]);
-    } else if (poll.type === "MULTIPLE") {
-      setSelectedIds((prev) =>
-        prev.includes(optionId) ? prev.filter((id) => id !== optionId) : [...prev, optionId],
-      );
-    } else if (poll.type === "RANKED") {
+    } else {
       setSelectedIds((prev) =>
         prev.includes(optionId) ? prev.filter((id) => id !== optionId) : [...prev, optionId],
       );
@@ -202,12 +198,26 @@ export function PollVoteView({
     }
   }
 
-  const isClosed = poll.status === "CLOSED";
-  const isDraft = poll.status === "DRAFT";
-  const needsLogin = !isAuthenticated && !poll.viewer.hasVoted && poll.status === "OPEN";
+  const isClosed = effectiveStatus === "CLOSED";
+  const isDraft = effectiveStatus === "DRAFT";
+  const needsLogin = !isAuthenticated && !poll.viewer.hasVoted && effectiveStatus === "OPEN";
+  const displayTotalVotes = results?.totalVotes ?? poll.totalVotes;
+
+  const dotColor =
+    live.connection === "live"
+      ? "bg-emerald-500"
+      : live.connection === "reconnecting"
+        ? "bg-amber-500"
+        : "bg-slate-400";
+  const dotLabel =
+    live.connection === "live"
+      ? "Live connection active"
+      : live.connection === "reconnecting"
+        ? "Reconnecting to live stream"
+        : "Offline";
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="space-y-6">
       {!isOnline && (
         <div
           role="status"
@@ -219,9 +229,9 @@ export function PollVoteView({
       )}
 
       <header className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
               isClosed
                 ? "bg-slate-200 text-slate-800"
                 : isDraft
@@ -231,10 +241,33 @@ export function PollVoteView({
           >
             {isClosed ? "Closed" : isDraft ? "Opening soon" : "Live"}
           </span>
+
           {countdownText && !isClosed && (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 tabular-nums">
               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
               {countdownText}
+            </span>
+          )}
+
+          {poll.viewer.canSeeResults && (
+            <span
+              title={dotLabel}
+              aria-label={dotLabel}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700"
+            >
+              <span className={`h-2 w-2 rounded-full ${dotColor}`} aria-hidden="true" />
+              <span className="capitalize">{live.connection}</span>
+            </span>
+          )}
+
+          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700 tabular-nums">
+            <Eye className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            {live.viewers} watching
+          </span>
+
+          {displayTotalVotes !== null && (
+            <span className="text-xs font-semibold text-slate-600 tabular-nums">
+              {displayTotalVotes} {displayTotalVotes === 1 ? "vote" : "votes"}
             </span>
           )}
         </div>
@@ -245,174 +278,141 @@ export function PollVoteView({
         {poll.description && <p className="text-base text-slate-700">{poll.description}</p>}
       </header>
 
-      {isDraft ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs">
-          <p className="text-base font-semibold text-slate-900">This poll is not open yet</p>
-          <p className="mt-1 text-sm text-slate-600">Check back shortly when voting opens.</p>
-        </div>
-      ) : poll.viewer.hasVoted ? (
-        <div
-          role="status"
-          className="flex items-center gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-5 text-emerald-950"
-        >
-          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" />
-          <div className="text-sm">
-            <p className="font-bold">Thanks, you voted!</p>
-            <p className="text-emerald-900">Your choice has been recorded.</p>
-          </div>
-        </div>
-      ) : isClosed ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm font-medium text-slate-700 shadow-xs">
-          This poll is closed and no longer accepting votes.
-        </div>
-      ) : (
-        <form
-          onSubmit={handleFormSubmit}
-          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
-        >
-          {poll.type === "WORDCLOUD" || poll.type === "FREETEXT" ? (
-            <div className="space-y-1.5">
-              <label htmlFor="text-vote" className="block text-sm font-semibold text-slate-900">
-                Your answer
-              </label>
-              <input
-                id="text-vote"
-                value={textAnswer}
-                onChange={(e) => setTextAnswer(e.target.value)}
-                maxLength={80}
-                placeholder="Type your response..."
-                className="h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-              />
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+        <div>
+          {isDraft ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs">
+              <p className="text-base font-semibold text-slate-900">This poll is not open yet</p>
+              <p className="mt-1 text-sm text-slate-600">Check back shortly when voting opens.</p>
+            </div>
+          ) : poll.viewer.hasVoted ? (
+            <div
+              role="status"
+              className="flex items-center gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-5 text-emerald-950"
+            >
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" />
+              <div className="text-sm">
+                <p className="font-bold">Thanks, you voted!</p>
+                <p className="text-emerald-900">Your choice has been recorded.</p>
+              </div>
+            </div>
+          ) : isClosed ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm font-medium text-slate-700 shadow-xs">
+              This poll is closed and no longer accepting votes.
             </div>
           ) : (
-            <div
-              role={poll.type === "SINGLE" ? "radiogroup" : "group"}
-              aria-label={poll.question}
-              className="space-y-2.5"
+            <form
+              onSubmit={handleFormSubmit}
+              className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
             >
-              {poll.type === "MULTIPLE" && (
-                <p className="text-xs font-medium text-slate-600">
-                  {selectedIds.length} selected
-                </p>
+              {poll.type === "WORDCLOUD" || poll.type === "FREETEXT" ? (
+                <div className="space-y-1.5">
+                  <label htmlFor="text-vote" className="block text-sm font-semibold text-slate-900">
+                    Your answer
+                  </label>
+                  <input
+                    id="text-vote"
+                    value={textAnswer}
+                    onChange={(e) => setTextAnswer(e.target.value)}
+                    maxLength={80}
+                    placeholder="Type your response..."
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                  />
+                </div>
+              ) : (
+                <div
+                  role={poll.type === "SINGLE" ? "radiogroup" : "group"}
+                  aria-label={poll.question}
+                  className="space-y-2.5"
+                >
+                  {poll.type === "MULTIPLE" && (
+                    <p className="text-xs font-medium text-slate-600">
+                      {selectedIds.length} selected
+                    </p>
+                  )}
+
+                  {poll.options.map((option) => {
+                    const checked = selectedIds.includes(option.id);
+                    return (
+                      <label
+                        key={option.id}
+                        className={`flex min-h-[56px] cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-base font-medium transition-colors focus-within:ring-2 focus-within:ring-indigo-600 ${
+                          checked
+                            ? "border-indigo-700 bg-indigo-50 text-indigo-950"
+                            : "border-slate-300 bg-white text-slate-900 hover:bg-slate-50"
+                        }`}
+                      >
+                        <input
+                          type={poll.type === "SINGLE" ? "radio" : "checkbox"}
+                          name="vote-option"
+                          value={option.id}
+                          checked={checked}
+                          onChange={() => toggleOption(option.id)}
+                          className="h-4 w-4 border-slate-400 text-indigo-700 focus:ring-indigo-600"
+                        />
+                        <span className="flex-1">{option.label}</span>
+                        {checked && (
+                          <Check className="h-4 w-4 text-indigo-700" aria-hidden="true" />
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
               )}
 
-              {poll.options.map((option) => {
-                const checked = selectedIds.includes(option.id);
-                return (
-                  <label
-                    key={option.id}
-                    className={`flex min-h-[56px] cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-base font-medium transition-colors focus-within:ring-2 focus-within:ring-indigo-600 ${
-                      checked
-                        ? "border-indigo-700 bg-indigo-50 text-indigo-950"
-                        : "border-slate-300 bg-white text-slate-900 hover:bg-slate-50"
-                    }`}
-                  >
-                    <input
-                      type={poll.type === "SINGLE" ? "radio" : "checkbox"}
-                      name="vote-option"
-                      value={option.id}
-                      checked={checked}
-                      onChange={() => toggleOption(option.id)}
-                      className="h-4 w-4 border-slate-400 text-indigo-700 focus:ring-indigo-600"
-                    />
-                    <span className="flex-1">{option.label}</span>
-                    {checked && <Check className="h-4 w-4 text-indigo-700" aria-hidden="true" />}
-                  </label>
-                );
-              })}
-            </div>
-          )}
-
-          {errorMsg && (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-300 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-900"
-            >
-              {errorMsg}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="h-12 w-full rounded-xl bg-indigo-700 px-5 text-base font-semibold text-white shadow-xs transition-colors hover:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:opacity-50 cursor-pointer"
-          >
-            {submitting ? "Submitting..." : "Vote"}
-          </button>
-
-          {needsLogin && (
-            <p className="text-center text-xs text-slate-500">
-              Anonymous voting enabled.{" "}
-              <a
-                href={`/api/auth/signin?callbackUrl=${encodeURIComponent(`/p/${poll.code}`)}`}
-                className="font-semibold text-indigo-700 hover:underline"
-              >
-                Sign in
-              </a>
-            </p>
-          )}
-        </form>
-      )}
-
-      {poll.viewer.canSeeResults && results ? (
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-          <div className="flex items-baseline justify-between">
-            <h2 className="text-lg font-bold text-slate-900">Results</h2>
-            <span className="text-sm font-medium text-slate-600 tabular-nums">
-              {results.totalVotes} {results.totalVotes === 1 ? "vote" : "votes"}
-            </span>
-          </div>
-
-          <div className="space-y-3.5">
-            {results.options.map((opt) => {
-              const isViewerChoice = poll.viewer.votedOptionIds.includes(opt.id);
-              return (
-                <div key={opt.id} className="space-y-1.5">
-                  <div className="flex items-baseline justify-between gap-2 text-sm">
-                    <span className="font-semibold text-slate-900">
-                      {opt.label}
-                      {isViewerChoice && (
-                        <span className="ml-2 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
-                          Your vote
-                        </span>
-                      )}
-                    </span>
-                    <span className="shrink-0 font-mono text-xs font-semibold text-slate-700 tabular-nums">
-                      {opt.count} ({opt.percent}%)
-                    </span>
-                  </div>
-                  <div
-                    role="progressbar"
-                    aria-label={opt.label}
-                    aria-valuenow={opt.percent}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    className="h-3 w-full overflow-hidden rounded-full bg-slate-200"
-                  >
-                    <motion.div
-                      className="h-full rounded-full bg-indigo-700"
-                      initial={false}
-                      animate={{ width: `${opt.percent}%` }}
-                      transition={{ duration: 0.35, ease: "easeOut" }}
-                    />
-                  </div>
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-300 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-900"
+                >
+                  {errorMsg}
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      ) : (
-        <section className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-100 p-5 text-sm font-medium text-slate-700">
-          <Lock className="h-4 w-4 shrink-0 text-slate-600" aria-hidden="true" />
-          <span>
-            {poll.resultsVisibility === "AFTER_VOTE"
-              ? "Results unlock after you vote."
-              : poll.resultsVisibility === "AFTER_CLOSE"
-                ? "Results will be revealed when voting closes."
-                : "Results are visible to the poll creator only."}
-          </span>
-        </section>
-      )}
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="h-12 w-full rounded-xl bg-indigo-700 px-5 text-base font-semibold text-white shadow-xs transition-colors hover:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:opacity-50 cursor-pointer"
+              >
+                {submitting ? "Submitting..." : "Vote"}
+              </button>
+
+              {needsLogin && (
+                <p className="text-center text-xs text-slate-500">
+                  Anonymous voting enabled.{" "}
+                  <a
+                    href={`/api/auth/signin?callbackUrl=${encodeURIComponent(`/p/${poll.code}`)}`}
+                    className="font-semibold text-indigo-700 hover:underline"
+                  >
+                    Sign in
+                  </a>
+                </p>
+              )}
+            </form>
+          )}
+        </div>
+
+        <div>
+          {poll.viewer.canSeeResults && results ? (
+            <ResultsBars
+              snapshot={results}
+              viewerChoice={poll.viewer.votedOptionIds}
+              animate={true}
+            />
+          ) : (
+            <section className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-100 p-5 text-sm font-medium text-slate-700">
+              <Lock className="h-4 w-4 shrink-0 text-slate-600" aria-hidden="true" />
+              <span>
+                {poll.resultsVisibility === "AFTER_VOTE"
+                  ? "Results unlock after you vote."
+                  : poll.resultsVisibility === "AFTER_CLOSE"
+                    ? "Results will be revealed when voting closes."
+                    : "Results are visible to the poll creator only."}
+              </span>
+            </section>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
