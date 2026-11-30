@@ -1,9 +1,14 @@
 import { z } from "zod";
-import { CreatePollInputSchema, CursorSchema, LimitSchema, PollStatusSchema } from "@/contracts";
-import { badRequest, notImplemented, rateLimited, unauthorized } from "@/lib/errors";
+import {
+  CreatePollInputSchema,
+  CursorSchema,
+  DashboardSortSchema,
+  DashboardStatusFilterSchema,
+  LimitSchema,
+} from "@/contracts";
+import { badRequest, rateLimited, unauthorized } from "@/lib/errors";
 import {
   checkRateLimit,
-  decodeCursor,
   extractIdempotencyKey,
   getClientIp,
   ok,
@@ -17,7 +22,9 @@ import { pollService } from "@/modules/polls/service";
 const ListPollsQuerySchema = z.object({
   cursor: CursorSchema.optional(),
   limit: LimitSchema.optional(),
-  status: PollStatusSchema.optional(),
+  status: DashboardStatusFilterSchema.optional(),
+  sort: DashboardSortSchema.optional(),
+  q: z.string().max(200).optional(),
 });
 
 export const GET = withHandler(async (req, { ctx }) => {
@@ -25,10 +32,21 @@ export const GET = withHandler(async (req, { ctx }) => {
     throw unauthorized("Sign in to list your polls");
   }
   const query = parseQuery(req.url, ListPollsQuerySchema);
-  if (query.cursor) {
-    decodeCursor(query.cursor);
-  }
-  throw notImplemented("GET /api/v1/polls will be implemented in Feature 20");
+
+  const result = await pollService.listMyPolls(ctx.viewer, {
+    status: query.status,
+    q: query.q,
+    sort: query.sort,
+    limit: query.limit,
+    cursor: query.cursor,
+  });
+
+  return ok(result, {
+    requestId: ctx.requestId,
+    headers: {
+      "Cache-Control": "private, no-cache",
+    },
+  });
 });
 
 export const POST = withHandler(async (req, { ctx }) => {
