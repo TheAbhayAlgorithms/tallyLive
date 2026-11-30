@@ -1,9 +1,8 @@
-import { forbidden, notImplemented } from "@/lib/errors";
 import { withHandler } from "@/lib/http";
+import { pollService } from "@/modules/polls/service";
 
-export const POST = withHandler<{ id: string }>(async (_req, { ctx }) => {
-  if (ctx.viewer.kind !== "user" && !ctx.adminKey) {
-    throw forbidden("Owner session or X-Admin-Key is required");
-  }
-  throw notImplemented("POST /api/v1/polls/{id}/close will be implemented in Feature 5");
+export const POST = withHandler<{ id: string }>(async (_req, { params, ctx }) => {
+  const { id } = await params;
+  const updated = await pollService.closePoll(id, ctx.viewer, ctx.adminKey, ctx.requestId);
+  return { data: updated };
 });
