@@ -8,6 +8,7 @@ import {
   parseBody,
   withHandler,
 } from "@/lib/http";
+import { pollService } from "@/modules/polls/service";
 import { voteService } from "@/modules/votes/service";
 
 export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
@@ -40,12 +41,17 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
   };
 });
 
-export const PATCH = withHandler<{ id: string }>(async (req, { ctx }) => {
-  if (ctx.viewer.kind !== "user" && !ctx.adminKey) {
-    throw forbidden("Owner session or X-Admin-Key is required");
-  }
-  await parseBody(req, UpdatePollInputSchema);
-  throw notImplemented("PATCH /api/v1/polls/{id} will be implemented in Feature 5/20");
+export const PATCH = withHandler<{ id: string }>(async (req, { params, ctx }) => {
+  const { id } = await params;
+  const body = await parseBody(req, UpdatePollInputSchema);
+  const updated = await pollService.updatePoll(
+    id,
+    body,
+    ctx.viewer,
+    ctx.adminKey,
+    ctx.requestId,
+  );
+  return { data: updated };
 });
 
 export const DELETE = withHandler<{ id: string }>(async (_req, { ctx }) => {
