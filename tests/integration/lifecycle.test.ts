@@ -152,7 +152,10 @@ describe("Feature 5 — Lifecycle endpoints, late-vote grace, and sweeper", () =
 
   it("sweepExpiredPolls is idempotent and /api/internal/sweep enforces secret", async () => {
     const pastCreated = new Date(Date.now() - 120_000);
-    const pastCloses = new Date(Date.now() - 10_000);
+    // Use a future closesAt + explicit sweepTime so parallel `closeExpiredPolls(new Date())`
+    // in db-constraints.test.ts cannot close this poll before the first sweep runs.
+    const futureCloses = new Date(Date.now() + 60_000);
+    const sweepTime = new Date(futureCloses.getTime() + 1_000);
 
     const poll = await db.poll.create({
       data: {
@@ -161,7 +164,7 @@ describe("Feature 5 — Lifecycle endpoints, late-vote grace, and sweeper", () =
         type: "SINGLE",
         status: "OPEN",
         createdAt: pastCreated,
-        closesAt: pastCloses,
+        closesAt: futureCloses,
         options: {
           create: [
             { label: "A", position: 0 },
@@ -179,7 +182,7 @@ describe("Feature 5 — Lifecycle endpoints, late-vote grace, and sweeper", () =
       publish: publishSpy,
     });
 
-    const firstSweep = await sweepExpiredPolls(new Date());
+    const firstSweep = await sweepExpiredPolls(sweepTime);
     expect(firstSweep.sweptIds).toContain(poll.id);
     expect(publishSpy).toHaveBeenCalledWith(
       `results:${poll.id}`,
@@ -188,7 +191,7 @@ describe("Feature 5 — Lifecycle endpoints, late-vote grace, and sweeper", () =
 
     publishSpy.mockClear();
 
-    const secondSweep = await sweepExpiredPolls(new Date());
+    const secondSweep = await sweepExpiredPolls(sweepTime);
     expect(secondSweep.sweptIds).not.toContain(poll.id);
     expect(publishSpy).not.toHaveBeenCalledWith(`results:${poll.id}`, expect.anything());
 
