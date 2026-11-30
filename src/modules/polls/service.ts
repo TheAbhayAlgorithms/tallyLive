@@ -1,11 +1,21 @@
 import crypto from "crypto";
 import { Prisma } from "@prisma/client";
 import { env } from "@/config/env";
-import { CreatePollInputSchema, type CreatePollInput, type PollAdmin } from "@/contracts";
+import {
+  CreatePollInputSchema,
+  IsoDateSchema,
+  UpdatePollInputSchema,
+  type CreatePollInput,
+  type PollAdmin,
+} from "@/contracts";
 import { db } from "@/lib/db";
-import { forbidden } from "@/lib/errors";
+import { forbidden, gone, notFound, unauthorized, validation } from "@/lib/errors";
 import type { Viewer } from "@/lib/http";
 import { generatePollCode } from "@/lib/ids/code";
+import { getRealtimeAdapter } from "@/lib/realtime";
+import { redis } from "@/lib/redis";
+import { isOwnerOrAdmin } from "@/modules/votes/service";
+import { assertValidTransition, effectiveStatus } from "./lifecycle";
 import { getOptionColor } from "./palette";
 import {
   countOpenPollsByOwner,
@@ -41,6 +51,64 @@ function isCodeUniqueViolation(err: unknown): boolean {
     return true;
   }
   return false;
+}
+
+function mapPollToAdmin(
+  record: PollWithOptions,
+  appUrl: string,
+  now: Date = new Date(),
+  adminKey?: string,
+): CreatePollResult {
+  const adminUrl = adminKey
+    ? `${appUrl}/p/${record.code}/admin#key=${adminKey}`
+    : `${appUrl}/p/${record.code}/admin`;
+
+  return {
+    id: record.id,
+    code: record.code,
+    question: record.question,
+    description: record.description,
+    type: record.type,
+    status: effectiveStatus(record, now),
+    options: record.options.map((o) => ({
+      id: o.id,
+      label: o.label,
+      position: o.position,
+      color: o.color,
+    })),
+    resultsVisibility: record.resultsVisibility,
+    closesAt: record.closesAt ? record.closesAt.toISOString() : null,
+    totalVotes: record.totalVotes,
+    viewer: {
+      hasVoted: false,
+      canSeeResults: true,
+      votedOptionIds: [],
+    },
+    ownerId: record.ownerId,
+    createdAt: record.createdAt.toISOString(),
+    reportCount: 0,
+    adminUrl,
+    ...(adminKey ? { adminKey } : {}),
+  };
+}
+
+async function loadOwnedPoll(idOrCode: string, viewer: Viewer, adminKey: string | null) {
+  const record = await db.poll.findFirst({
+    where: { OR: [{ id: idOrCode }, { code: idOrCode }] },
+    include: { options: { orderBy: { position: "asc" } } },
+  });
+
+  if (!record) throw notFound("Poll not found", "POLL_NOT_FOUND");
+  if (record.deletedAt) throw gone("Poll has been deleted");
+
+  if (viewer.kind !== "user" && !adminKey) {
+    throw unauthorized("Owner session or X-Admin-Key is required");
+  }
+  if (!isOwnerOrAdmin(record, viewer, adminKey)) {
+    throw forbidden("You do not have permission to manage this poll");
+  }
+
+  return record;
 }
 
 export function createPollService(deps: PollServiceDeps = defaultDeps) {
@@ -111,44 +179,242 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
         throw new Error("Failed to allocate unique poll code after retries");
       }
 
-      const adminUrl = adminKey
-        ? `${deps.appUrl}/p/${created.code}/admin#key=${adminKey}`
-        : `${deps.appUrl}/p/${created.code}/admin`;
+      return mapPollToAdmin(created, deps.appUrl, now, adminKey);
+    },
 
-      const pollAdmin: CreatePollResult = {
-        id: created.id,
-        code: created.code,
-        question: created.question,
-        description: created.description,
-        type: created.type,
-        status: created.status,
-        options: created.options.map((o) => ({
-          id: o.id,
-          label: o.label,
-          position: o.position,
-          color: o.color,
-        })),
-        resultsVisibility: created.resultsVisibility,
-        closesAt: created.closesAt ? created.closesAt.toISOString() : null,
-        totalVotes: created.totalVotes,
-        viewer: {
-          hasVoted: false,
-          canSeeResults: true,
-          votedOptionIds: [],
-        },
-        ownerId: created.ownerId,
-        createdAt: created.createdAt.toISOString(),
-        reportCount: 0,
-        adminUrl,
-        ...(adminKey ? { adminKey } : {}),
-      };
+    async closePoll(
+      idOrCode: string,
+      viewer: Viewer,
+      adminKey: string | null,
+      requestId: string,
+    ): Promise<PollAdmin> {
+      const existing = await loadOwnedPoll(idOrCode, viewer, adminKey);
+      const now = new Date();
 
-      return pollAdmin;
+      if (existing.status === "CLOSED") {
+        return mapPollToAdmin(existing, deps.appUrl, now);
+      }
+
+      assertValidTransition(existing.status, "CLOSED");
+
+      const updated = await db.$transaction(async (tx) => {
+        const poll = await tx.poll.update({
+          where: { id: existing.id },
+          data: {
+            status: "CLOSED",
+            closedAt: now,
+            version: { increment: 1 },
+          },
+          include: { options: { orderBy: { position: "asc" } } },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            pollId: poll.id,
+            actorId: viewer.kind === "user" ? viewer.userId : null,
+            action: "POLL_CLOSED",
+            meta: { requestId } as object,
+          },
+        });
+
+        return poll;
+      });
+
+      await getRealtimeAdapter()
+        .publish(`results:${updated.id}`, {
+          id: String(updated.version),
+          type: "status",
+          ts: now.toISOString(),
+          payload: {
+            pollId: updated.id,
+            status: "CLOSED",
+            closedAt: now.toISOString(),
+          },
+        })
+        .catch(() => {});
+
+      return mapPollToAdmin(updated, deps.appUrl, now);
+    },
+
+    async reopenPoll(
+      idOrCode: string,
+      rawBody: unknown,
+      viewer: Viewer,
+      adminKey: string | null,
+      requestId: string,
+    ): Promise<PollAdmin> {
+      const existing = await loadOwnedPoll(idOrCode, viewer, adminKey);
+      const now = new Date();
+
+      let nextClosesAt: Date | null = null;
+      if (rawBody && typeof rawBody === "object" && "closesAt" in rawBody && rawBody.closesAt) {
+        nextClosesAt = IsoDateSchema.parse(rawBody.closesAt);
+        if (nextClosesAt.getTime() <= now.getTime()) {
+          throw validation("closesAt must be in the future", [
+            { path: "closesAt", message: "closesAt must be in the future", code: "custom" },
+          ]);
+        }
+      }
+
+      if (existing.status === "OPEN" && (!existing.closesAt || existing.closesAt.getTime() > now.getTime())) {
+        if (!nextClosesAt) {
+          return mapPollToAdmin(existing, deps.appUrl, now);
+        }
+      }
+
+      if (existing.status === "CLOSED") {
+        assertValidTransition("CLOSED", "OPEN", { hasFutureOrClearedClosesAt: true });
+      }
+
+      const updated = await db.$transaction(async (tx) => {
+        const poll = await tx.poll.update({
+          where: { id: existing.id },
+          data: {
+            status: "OPEN",
+            closedAt: null,
+            closesAt: nextClosesAt,
+            version: { increment: 1 },
+          },
+          include: { options: { orderBy: { position: "asc" } } },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            pollId: poll.id,
+            actorId: viewer.kind === "user" ? viewer.userId : null,
+            action: "POLL_REOPENED",
+            meta: { requestId, closesAt: nextClosesAt?.toISOString() ?? null } as object,
+          },
+        });
+
+        return poll;
+      });
+
+      await getRealtimeAdapter()
+        .publish(`results:${updated.id}`, {
+          id: String(updated.version),
+          type: "status",
+          ts: now.toISOString(),
+          payload: {
+            pollId: updated.id,
+            status: "OPEN",
+            closedAt: null,
+          },
+        })
+        .catch(() => {});
+
+      return mapPollToAdmin(updated, deps.appUrl, now);
+    },
+
+    async updatePoll(
+      idOrCode: string,
+      rawBody: unknown,
+      viewer: Viewer,
+      adminKey: string | null,
+      requestId: string,
+    ): Promise<PollAdmin> {
+      const existing = await loadOwnedPoll(idOrCode, viewer, adminKey);
+      const input = UpdatePollInputSchema.parse(rawBody);
+      const now = new Date();
+
+      if (input.options !== undefined && existing.totalVotes > 0) {
+        throw forbidden("Options cannot be edited once votes have been cast");
+      }
+
+      const updated = await db.$transaction(async (tx) => {
+        const poll = await tx.poll.update({
+          where: { id: existing.id },
+          data: {
+            ...(input.question !== undefined ? { question: input.question } : {}),
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.resultsVisibility !== undefined
+              ? { resultsVisibility: input.resultsVisibility }
+              : {}),
+            ...(input.requireLogin !== undefined ? { requireLogin: input.requireLogin } : {}),
+            ...(input.allowAnonymousName !== undefined
+              ? { allowAnonymousName: input.allowAnonymousName }
+              : {}),
+            ...(input.opensAt !== undefined ? { opensAt: input.opensAt } : {}),
+            ...(input.closesAt !== undefined ? { closesAt: input.closesAt } : {}),
+            ...(input.maxSelections !== undefined
+              ? { maxSelections: input.maxSelections }
+              : {}),
+            version: { increment: 1 },
+          },
+          include: { options: { orderBy: { position: "asc" } } },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            pollId: poll.id,
+            actorId: viewer.kind === "user" ? viewer.userId : null,
+            action: "POLL_UPDATED",
+            meta: { requestId } as object,
+          },
+        });
+
+        return poll;
+      });
+
+      return mapPollToAdmin(updated, deps.appUrl, now);
     },
   };
 }
 
 export const pollService = createPollService();
+
+export async function sweepExpiredPolls(now: Date = new Date()): Promise<{
+  sweptIds: string[];
+  locked: boolean;
+}> {
+  const lockKey = "sweep:polls:lock";
+  try {
+    if (redis.status === "wait") {
+      await redis.connect();
+    }
+    const acquired = await redis.set(lockKey, "1", "EX", 25, "NX");
+    if (acquired !== "OK") {
+      return { sweptIds: [], locked: false };
+    }
+  } catch {
+    // Proceed even if Redis lock is unavailable
+  }
+
+  try {
+    const closedRows = await db.$queryRaw<Array<{ id: string; version: number }>>`
+      UPDATE "Poll"
+      SET "status" = 'CLOSED',
+          "closedAt" = ${now},
+          "version" = "version" + 1,
+          "updatedAt" = ${now}
+      WHERE "status" = 'OPEN'
+        AND "deletedAt" IS NULL
+        AND "closesAt" IS NOT NULL
+        AND "closesAt" <= ${now}
+      RETURNING "id", "version"
+    `;
+
+    const adapter = getRealtimeAdapter();
+    for (const row of closedRows) {
+      await adapter
+        .publish(`results:${row.id}`, {
+          id: String(row.version),
+          type: "status",
+          ts: now.toISOString(),
+          payload: {
+            pollId: row.id,
+            status: "CLOSED",
+            closedAt: now.toISOString(),
+          },
+        })
+        .catch(() => {});
+    }
+
+    return { sweptIds: closedRows.map((r) => r.id), locked: true };
+  } finally {
+    await redis.del(lockKey).catch(() => {});
+  }
+}
 
 export async function listPublicTemplates(params: { category?: string; q?: string }) {
   const templates = await db.template.findMany({
