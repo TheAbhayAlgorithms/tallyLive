@@ -12,6 +12,7 @@ import {
 import { voteService } from "@/modules/votes/service";
 
 export const POST = withHandler<{ id: string }>(async (req, { params, ctx }) => {
+  const receivedAt = new Date();
   const { id } = await params;
   const ip = getClientIp(req);
   const voterKey = ctx.viewer.kind === "user" ? ctx.viewer.userId : ctx.viewer.voterId;
@@ -55,6 +56,7 @@ export const POST = withHandler<{ id: string }>(async (req, { params, ctx }) => 
         ip,
         userAgent: req.headers.get("user-agent") ?? "unknown",
         requestId: ctx.requestId,
+        receivedAt,
       });
       return { status: 201, body: receipt };
     },

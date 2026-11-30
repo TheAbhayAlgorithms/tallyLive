@@ -301,10 +301,11 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
       idOrCode: string,
       rawInput: unknown,
       viewer: Viewer,
-      requestMeta: { ip: string; userAgent: string; requestId: string },
+      requestMeta: { ip: string; userAgent: string; requestId: string; receivedAt?: Date },
     ): Promise<CastVoteResult> {
       const input = CastVoteInputSchema.parse(rawInput);
       const now = new Date();
+      const receivedAt = requestMeta.receivedAt ?? now;
       const storedVoterId = resolveStoredVoterId(viewer);
 
       let updatedPoll: PollWithOptions;
@@ -329,7 +330,14 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
             throw gone("Poll has been deleted");
           }
 
-          const effectiveStatus = computeEffectiveStatus(poll, now);
+          // Late-vote grace: accept a vote if received before closesAt or committed within 2s after
+          const graceNow = new Date(Math.min(receivedAt.getTime(), now.getTime()) - 2000);
+          const effectiveStatus =
+            poll.status === "CLOSED"
+              ? "CLOSED"
+              : poll.closesAt && poll.closesAt.getTime() <= graceNow.getTime()
+                ? "CLOSED"
+                : computeEffectiveStatus(poll, receivedAt);
           if (effectiveStatus === "DRAFT") {
             throw new AppError({
               code: "POLL_NOT_OPEN_YET",
