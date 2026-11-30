@@ -231,6 +231,7 @@ export const PollPublicSchema = z.object({
   status: PollStatusSchema,
   options: z.array(PollOptionPublicSchema),
   resultsVisibility: ResultsVisibilitySchema,
+  requireLogin: z.boolean().optional(),
   closesAt: z.string().datetime({ offset: true }).nullable(),
   totalVotes: z.number().int().nonnegative().nullable(),
   viewer: PollViewerSchema,

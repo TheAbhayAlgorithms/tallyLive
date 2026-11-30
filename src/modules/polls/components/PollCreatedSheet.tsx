@@ -136,6 +136,36 @@ export function PollCreatedSheet({
     }
   }
 
+  async function handleRotateKey() {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/v1/polls/${code}/rotate-key`, {
+        method: "POST",
+        headers: adminHeaders(),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { detail?: string } | null;
+        setActionError(err?.detail ?? "Failed to rotate admin key");
+        return;
+      }
+      const json = (await res.json()) as { data: { adminKey: string; adminUrl: string } };
+      const nextInfo: StoredAdminInfo = {
+        code,
+        adminKey: json.data.adminKey,
+        adminUrl: json.data.adminUrl,
+      };
+      setAdminInfo(nextInfo);
+      try {
+        window.localStorage.setItem(`pollpulse:created:${code}`, JSON.stringify(nextInfo));
+      } catch {
+        // Ignore
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {isCreated && (
@@ -282,6 +312,15 @@ export function PollCreatedSheet({
                     <span>Copy admin link</span>
                   </>
                 )}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleRotateKey()}
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 text-xs font-semibold text-amber-950 hover:bg-amber-100 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Rotate admin key</span>
               </button>
             </div>
           </div>

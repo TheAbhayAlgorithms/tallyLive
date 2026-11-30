@@ -230,6 +230,7 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
           color: o.color,
         })),
         resultsVisibility: record.resultsVisibility,
+        requireLogin: record.requireLogin,
         closesAt: record.closesAt ? record.closesAt.toISOString() : null,
         totalVotes: visibility.allowed ? record.totalVotes : null,
         viewer: {

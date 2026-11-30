@@ -264,6 +264,7 @@ export function PollVoteView({
 
   const isClosed = effectiveStatus === "CLOSED";
   const isDraft = effectiveStatus === "DRAFT";
+  const requiresSignInBlock = Boolean(poll.requireLogin && !isAuthenticated && !poll.viewer.hasVoted);
   const needsLogin = !isAuthenticated && !poll.viewer.hasVoted && effectiveStatus === "OPEN";
   const displayTotalVotes = results?.totalVotes ?? poll.totalVotes;
 
@@ -364,6 +365,19 @@ export function PollVoteView({
             <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm font-medium text-slate-700 shadow-xs">
               This poll is closed and no longer accepting votes.
             </div>
+          ) : requiresSignInBlock ? (
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs">
+              <p className="text-base font-semibold text-slate-900">Sign in required to vote</p>
+              <p className="text-sm text-slate-600">
+                The poll creator requires voters to sign in before casting a ballot.
+              </p>
+              <a
+                href={`/sign-in?callbackUrl=${encodeURIComponent(`/p/${poll.code}`)}`}
+                className="inline-flex h-11 items-center justify-center rounded-xl bg-indigo-700 px-5 text-sm font-semibold text-white hover:bg-indigo-800"
+              >
+                Sign in to vote
+              </a>
+            </div>
           ) : (
             <form
               onSubmit={handleFormSubmit}
@@ -452,7 +466,7 @@ export function PollVoteView({
                 <p className="text-center text-xs text-slate-500">
                   Anonymous voting enabled.{" "}
                   <a
-                    href={`/api/auth/signin?callbackUrl=${encodeURIComponent(`/p/${poll.code}`)}`}
+                    href={`/sign-in?callbackUrl=${encodeURIComponent(`/p/${poll.code}`)}`}
                     className="font-semibold text-indigo-700 hover:underline"
                   >
                     Sign in
