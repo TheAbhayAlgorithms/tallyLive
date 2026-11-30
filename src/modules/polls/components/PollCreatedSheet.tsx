@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import QRCode from "qrcode";
 import { AlertTriangle, Check, Clock, Copy, ExternalLink, Lock, PlusCircle, RotateCcw } from "lucide-react";
 import type { PollAdmin, PollStatus } from "@/contracts";
+import { ShareSheet } from "@/modules/share/components/ShareSheet";
 
 interface StoredAdminInfo {
   code: string;
@@ -25,10 +25,7 @@ export function PollCreatedSheet({
   initialStatus?: PollStatus;
   initialClosesAt?: string | null;
 }) {
-  const [shareUrl, setShareUrl] = React.useState(`/p/${code}`);
   const [adminInfo, setAdminInfo] = React.useState<StoredAdminInfo | null>(null);
-  const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
-  const [copiedShare, setCopiedShare] = React.useState(false);
   const [copiedAdmin, setCopiedAdmin] = React.useState(false);
   const [status, setStatus] = React.useState<PollStatus>(initialStatus);
   const [closesAt, setClosesAt] = React.useState<string | null>(initialClosesAt);
@@ -37,13 +34,6 @@ export function PollCreatedSheet({
   const [actionError, setActionError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    const url = `${window.location.origin}/p/${code}`;
-    setShareUrl(url);
-
-    QRCode.toDataURL(url, { width: 220, margin: 2 })
-      .then((dataUrl) => setQrDataUrl(dataUrl))
-      .catch(() => setQrDataUrl(null));
-
     try {
       const raw = window.localStorage.getItem(`pollpulse:created:${code}`);
       if (raw) {
@@ -61,16 +51,11 @@ export function PollCreatedSheet({
     }
   }, [code]);
 
-  async function copyText(text: string, which: "share" | "admin") {
+  async function copyAdminLink(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      if (which === "share") {
-        setCopiedShare(true);
-        setTimeout(() => setCopiedShare(false), 2000);
-      } else {
-        setCopiedAdmin(true);
-        setTimeout(() => setCopiedAdmin(false), 2000);
-      }
+      setCopiedAdmin(true);
+      setTimeout(() => setCopiedAdmin(false), 2000);
     } catch {
       // Fallback ignored
     }
@@ -255,53 +240,7 @@ export function PollCreatedSheet({
           )}
         </div>
 
-        <div className="space-y-2">
-          <label htmlFor="share-link-input" className="block text-sm font-semibold text-slate-900">
-            Voter share link
-          </label>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              id="share-link-input"
-              type="text"
-              readOnly
-              value={shareUrl}
-              className="h-10 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 text-sm text-slate-800"
-            />
-            <button
-              type="button"
-              onClick={() => void copyText(shareUrl, "share")}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-indigo-700 px-4 text-sm font-semibold text-white hover:bg-indigo-800 cursor-pointer"
-            >
-              {copiedShare ? (
-                <>
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-4 w-4" aria-hidden="true" />
-                  <span>Copy link</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {qrDataUrl && (
-          <div className="flex flex-col items-center rounded-xl border border-slate-200 bg-slate-50 p-5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={qrDataUrl}
-              alt={`QR code for poll ${code}`}
-              width={200}
-              height={200}
-              className="rounded-lg bg-white p-2 shadow-xs"
-            />
-            <p className="mt-2 text-xs font-medium text-slate-600">
-              Code: <span className="font-mono font-bold text-slate-900">{code}</span>
-            </p>
-          </div>
-        )}
+        <ShareSheet poll={{ code, question }} />
 
         {adminInfo?.adminKey && (
           <div
@@ -329,7 +268,7 @@ export function PollCreatedSheet({
               />
               <button
                 type="button"
-                onClick={() => void copyText(adminInfo.adminUrl, "admin")}
+                onClick={() => void copyAdminLink(adminInfo.adminUrl)}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-amber-900 px-4 text-sm font-semibold text-white hover:bg-amber-950 cursor-pointer"
               >
                 {copiedAdmin ? (
