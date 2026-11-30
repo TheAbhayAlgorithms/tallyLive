@@ -330,8 +330,8 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
             throw gone("Poll has been deleted");
           }
 
-          // Late-vote grace: accept a vote if received before closesAt or committed within 2s after
-          const graceNow = new Date(Math.min(receivedAt.getTime(), now.getTime()) - 2000);
+          // Late-vote grace: accept a vote if received before closesAt or within 2s grace
+          const graceNow = new Date(receivedAt.getTime() - 2000);
           const effectiveStatus =
             poll.status === "CLOSED"
               ? "CLOSED"
