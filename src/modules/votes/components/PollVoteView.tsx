@@ -73,6 +73,7 @@ export function PollVoteView({
   const [isOnline, setIsOnline] = React.useState(true);
   const [queuedPayload, setQueuedPayload] = React.useState<CastVoteInput | null>(null);
   const [countdownText, setCountdownText] = React.useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = React.useState(false);
 
   const idempotencyKeyRef = React.useRef<string>(
     typeof crypto !== "undefined" ? crypto.randomUUID() : `vote-${Date.now()}-000000`,
@@ -187,16 +188,49 @@ export function PollVoteView({
     }
   }, [isOnline, queuedPayload, submitting, submitVote]);
 
-  function toggleOption(optionId: string) {
-    if (poll.viewer.hasVoted || effectiveStatus !== "OPEN") return;
-    if (poll.type === "SINGLE") {
-      setSelectedIds([optionId]);
-    } else {
-      setSelectedIds((prev) =>
-        prev.includes(optionId) ? prev.filter((id) => id !== optionId) : [...prev, optionId],
-      );
-    }
-  }
+  const toggleOption = React.useCallback(
+    (optionId: string) => {
+      if (poll.viewer.hasVoted || effectiveStatus !== "OPEN") return;
+      if (poll.type === "SINGLE") {
+        setSelectedIds([optionId]);
+      } else {
+        setSelectedIds((prev) =>
+          prev.includes(optionId) ? prev.filter((id) => id !== optionId) : [...prev, optionId],
+        );
+      }
+    },
+    [poll.viewer.hasVoted, effectiveStatus, poll.type],
+  );
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.isContentEditable;
+
+      if (e.key === "?" && !isEditable) {
+        e.preventDefault();
+        setHelpOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === "Escape" && helpOpen) {
+        setHelpOpen(false);
+        return;
+      }
+      if (!isEditable && e.key >= "1" && e.key <= "9") {
+        const idx = Number(e.key) - 1;
+        const opt = poll.options[idx];
+        if (opt) {
+          toggleOption(opt.id);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [helpOpen, poll.options, toggleOption]);
 
   function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -361,8 +395,9 @@ export function PollVoteView({
                     </p>
                   )}
 
-                  {poll.options.map((option) => {
+                  {poll.options.map((option, idx) => {
                     const checked = selectedIds.includes(option.id);
+                    const letter = String.fromCharCode(65 + idx);
                     return (
                       <label
                         key={option.id}
@@ -380,6 +415,12 @@ export function PollVoteView({
                           onChange={() => toggleOption(option.id)}
                           className="h-4 w-4 border-slate-400 text-indigo-700 focus:ring-indigo-600"
                         />
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-200 font-mono text-xs font-bold text-slate-800"
+                        >
+                          {letter}
+                        </span>
                         <span className="flex-1">{option.label}</span>
                         {checked && (
                           <Check className="h-4 w-4 text-indigo-700" aria-hidden="true" />
@@ -447,6 +488,40 @@ export function PollVoteView({
           )}
         </div>
       </div>
+
+      {helpOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Keyboard shortcuts"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+          <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-slate-900">Keyboard shortcuts</h2>
+            <ul className="space-y-2 text-sm text-slate-700">
+              <li className="flex justify-between">
+                <span>Select option 1–9</span>
+                <kbd className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs">1-9</kbd>
+              </li>
+              <li className="flex justify-between">
+                <span>Toggle shortcuts help</span>
+                <kbd className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs">?</kbd>
+              </li>
+              <li className="flex justify-between">
+                <span>Close dialog</span>
+                <kbd className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs">Esc</kbd>
+              </li>
+            </ul>
+            <button
+              type="button"
+              onClick={() => setHelpOpen(false)}
+              className="h-10 w-full rounded-lg bg-indigo-700 text-sm font-semibold text-white hover:bg-indigo-800 cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
