@@ -181,6 +181,7 @@ describe("Module 4 API plumbing integration", () => {
       headers: {
         "Content-Type": "application/json",
         "Content-Length": String(Buffer.byteLength(reportBody)),
+        "x-forwarded-for": `10.1.${Math.floor(Math.random() * 200) + 1}.${Math.floor(Math.random() * 200) + 1}`,
       },
       body: reportBody,
     });

@@ -8,6 +8,7 @@ import { POST as closePoll } from "@/app/api/v1/polls/[id]/close/route";
 import { POST as rotateKey } from "@/app/api/v1/polls/[id]/rotate-key/route";
 import { GET as getPoll } from "@/app/api/v1/polls/[id]/route";
 import { POST as castVote } from "@/app/api/v1/polls/[id]/votes/route";
+import { generatePollCode } from "@/lib/ids/code";
 import { hashAdminKey, requireOwnerOrAdminKey } from "@/modules/auth/guards";
 
 describe("Feature 9 — Auth guards, admin key rotation, claim flow, and account deletion", () => {
@@ -101,7 +102,7 @@ describe("Feature 9 — Auth guards, admin key rotation, claim flow, and account
     const key = "claim-admin-key-32chars-minimum-1";
     const poll = await db.poll.create({
       data: {
-        code: `CL${Date.now().toString().slice(-5)}`,
+        code: generatePollCode(),
         adminKeyHash: hashAdminKey(key),
         question: "Claim & delete test?",
         type: "SINGLE",
@@ -121,37 +122,39 @@ describe("Feature 9 — Auth guards, admin key rotation, claim flow, and account
       expires: new Date(Date.now() + 60_000).toISOString(),
     } as never);
 
-    const claimBody = JSON.stringify({ claims: [{ code: poll.code, adminKey: key }] });
-    const claimRes = await claimPolls(
-      new NextRequest("http://localhost:3000/api/v1/me/claim", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Content-Length": String(Buffer.byteLength(claimBody)),
-        },
-        body: claimBody,
-      }),
-      { params: Promise.resolve({}) },
-    );
-    expect(claimRes.status).toBe(200);
-    const claimJson = (await claimRes.json()) as { data: { claimedCodes: string[] } };
-    expect(claimJson.data.claimedCodes).toContain(poll.code);
+    try {
+      const claimBody = JSON.stringify({ claims: [{ code: poll.code, adminKey: key }] });
+      const claimRes = await claimPolls(
+        new NextRequest("http://localhost:3000/api/v1/me/claim", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Length": String(Buffer.byteLength(claimBody)),
+          },
+          body: claimBody,
+        }),
+        { params: Promise.resolve({}) },
+      );
+      expect(claimRes.status).toBe(200);
+      const claimJson = (await claimRes.json()) as { data: { claimedCodes: string[] } };
+      expect(claimJson.data.claimedCodes).toContain(poll.code);
 
-    const claimedPoll = await db.poll.findUnique({ where: { id: poll.id } });
-    expect(claimedPoll?.ownerId).toBe(userAId);
-    expect(claimedPoll?.adminKeyHash).toBeNull();
+      const claimedPoll = await db.poll.findUnique({ where: { id: poll.id } });
+      expect(claimedPoll?.ownerId).toBe(userAId);
+      expect(claimedPoll?.adminKeyHash).toBeNull();
 
-    // Delete account anonymises owned poll
-    const delRes = await deleteMe(
-      new NextRequest("http://localhost:3000/api/v1/me", { method: "DELETE" }),
-      { params: Promise.resolve({}) },
-    );
-    expect(delRes.status).toBe(204);
+      // Delete account anonymises owned poll
+      const delRes = await deleteMe(
+        new NextRequest("http://localhost:3000/api/v1/me", { method: "DELETE" }),
+        { params: Promise.resolve({}) },
+      );
+      expect(delRes.status).toBe(204);
 
-    const afterDelete = await db.poll.findUnique({ where: { id: poll.id } });
-    expect(afterDelete?.ownerId).toBeNull();
-
-    authSpy.mockRestore();
+      const afterDelete = await db.poll.findUnique({ where: { id: poll.id } });
+      expect(afterDelete?.ownerId).toBeNull();
+    } finally {
+      authSpy.mockRestore();
+    }
   });
 
   it("allows GET /polls/[id] on requireLogin poll but returns 401 LOGIN_REQUIRED on POST /votes", async () => {

@@ -29,6 +29,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(db),
   secret: env.AUTH_SECRET,
   trustHost: true,
+  useSecureCookies: env.APP_URL.startsWith("https://"),
   session: {
     strategy: "database",
   },
@@ -41,7 +42,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         httpOnly: true,
         sameSite: "lax",
         path: "/",
-        secure: env.NODE_ENV === "production",
+        secure: env.APP_URL.startsWith("https://"),
       },
     },
   },

@@ -7,8 +7,12 @@ test.describe("Feature 9 — Login-required poll flow", () => {
     const creatorCtx = await browser.newContext();
     const creatorPage = await creatorCtx.newPage();
 
-    // 1. Create a login-required poll
-    await creatorPage.goto("/");
+    // 1. Creator signs in and creates a login-required poll
+    await creatorPage.goto("/sign-in");
+    await creatorPage.getByLabel("Email").fill(`creator-${Date.now()}@example.com`);
+    await creatorPage.getByRole("button", { name: "Continue with Email" }).click();
+    await expect(creatorPage).toHaveURL(/\/$/);
+
     await creatorPage.getByLabel("Question").fill("Company all-hands topic?");
     await creatorPage.getByPlaceholder("Option 1").fill("Roadmap");
     await creatorPage.getByPlaceholder("Option 2").fill("Hiring");

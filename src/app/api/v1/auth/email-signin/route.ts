@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { env } from "@/config/env";
 import { cleanText } from "@/contracts";
 import { db } from "@/lib/db";
 import { parseBody, withHandler } from "@/lib/http";
@@ -35,7 +36,7 @@ export const POST = withHandler(async (req, { ctx }) => {
     },
   });
 
-  const isHttps = req.url.startsWith("https://");
+  const isHttps = env.APP_URL.startsWith("https://");
   const cookieName = isHttps ? "__Secure-authjs.session-token" : "authjs.session-token";
 
   const res = NextResponse.json(

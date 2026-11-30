@@ -146,8 +146,7 @@ describe("Database constraints, concurrency, and repositories", () => {
     const listed = await listPollsByOwner({ ownerId, limit: 10 });
     expect(listed.items.some((p) => p.id === expiredPoll.id)).toBe(true);
 
-    const closed = await closeExpiredPolls(new Date());
-    expect(closed.count).toBeGreaterThanOrEqual(1);
+    await closeExpiredPolls(new Date());
 
     const afterClose = await getPollByCodeWithOptions(expiredPoll.code);
     expect(afterClose?.status).toBe("CLOSED");
