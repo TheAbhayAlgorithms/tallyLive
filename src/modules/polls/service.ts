@@ -5,11 +5,14 @@ import {
   CreatePollInputSchema,
   IsoDateSchema,
   UpdatePollInputSchema,
+  type AuditLogEntry,
   type CreatePollInput,
+  type DashboardSort,
+  type DashboardStatusFilter,
   type PollAdmin,
 } from "@/contracts";
 import { db } from "@/lib/db";
-import { forbidden, gone, notFound, unauthorized, validation } from "@/lib/errors";
+import { conflict, forbidden, gone, notFound, unauthorized, validation } from "@/lib/errors";
 import type { Viewer } from "@/lib/http";
 import { generatePollCode } from "@/lib/ids/code";
 import { getRealtimeAdapter } from "@/lib/realtime";
@@ -20,6 +23,10 @@ import { getOptionColor } from "./palette";
 import {
   countOpenPollsByOwner,
   createPollInTransaction,
+  getDashboardSummary,
+  getPollByIdOrCodeEvenDeleted,
+  listAuditLogsForPoll,
+  listPollsForDashboard,
   type CreatePollRepoInput,
   type PollWithOptions,
 } from "./repo";
@@ -77,6 +84,7 @@ function mapPollToAdmin(
       color: o.color,
     })),
     resultsVisibility: record.resultsVisibility,
+    requireLogin: record.requireLogin,
     closesAt: record.closesAt ? record.closesAt.toISOString() : null,
     totalVotes: record.totalVotes,
     viewer: {
@@ -88,6 +96,8 @@ function mapPollToAdmin(
     createdAt: record.createdAt.toISOString(),
     reportCount: 0,
     adminUrl,
+    version: record.version,
+    allowAnonymousName: record.allowAnonymousName,
     ...(adminKey ? { adminKey } : {}),
   };
 }
@@ -317,6 +327,13 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
       const input = UpdatePollInputSchema.parse(rawBody);
       const now = new Date();
 
+      if (input.version !== undefined && input.version !== existing.version) {
+        throw conflict(
+          "This poll was updated elsewhere. Reload the latest version before saving.",
+          "VERSION_CONFLICT",
+        );
+      }
+
       if (input.options !== undefined && existing.totalVotes > 0) {
         throw forbidden("Options cannot be edited once votes have been cast");
       }
@@ -339,6 +356,18 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
             ...(input.maxSelections !== undefined
               ? { maxSelections: input.maxSelections }
               : {}),
+            ...(input.options !== undefined && existing.totalVotes === 0
+              ? {
+                  options: {
+                    deleteMany: {},
+                    create: input.options.map((opt, idx) => ({
+                      label: opt.label,
+                      position: idx,
+                      color: opt.color ?? getOptionColor(idx),
+                    })),
+                  },
+                }
+              : {}),
             version: { increment: 1 },
           },
           include: { options: { orderBy: { position: "asc" } } },
@@ -357,6 +386,204 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
       });
 
       return mapPollToAdmin(updated, deps.appUrl, now);
+    },
+
+    async listMyPolls(
+      viewer: Viewer,
+      params: {
+        status?: DashboardStatusFilter;
+        q?: string;
+        sort?: DashboardSort;
+        limit?: number;
+        cursor?: string;
+      },
+    ): Promise<{
+      items: PollAdmin[];
+      nextCursor: string | null;
+      summary: { totalPolls: number; totalVotesThisWeek: number; livePollsNow: number };
+    }> {
+      if (viewer.kind !== "user") {
+        throw unauthorized("Sign in to list your polls");
+      }
+      const now = new Date();
+      const [page, summary] = await Promise.all([
+        listPollsForDashboard({
+          ownerId: viewer.userId,
+          status: params.status,
+          q: params.q,
+          sort: params.sort,
+          limit: params.limit,
+          cursor: params.cursor,
+          now,
+        }),
+        getDashboardSummary(viewer.userId, now),
+      ]);
+
+      return {
+        items: page.items.map((p) => mapPollToAdmin(p, deps.appUrl, now)),
+        nextCursor: page.nextCursor,
+        summary,
+      };
+    },
+
+    async deletePoll(
+      idOrCode: string,
+      viewer: Viewer,
+      adminKey: string | null,
+      requestId: string,
+    ): Promise<void> {
+      const existing = await loadOwnedPoll(idOrCode, viewer, adminKey);
+      const now = new Date();
+
+      await db.$transaction(async (tx) => {
+        await tx.poll.update({
+          where: { id: existing.id },
+          data: {
+            deletedAt: now,
+            version: { increment: 1 },
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            pollId: existing.id,
+            actorId: viewer.kind === "user" ? viewer.userId : null,
+            action: "POLL_DELETED",
+            meta: { requestId } as object,
+          },
+        });
+      });
+    },
+
+    async restorePoll(
+      idOrCode: string,
+      viewer: Viewer,
+      adminKey: string | null,
+      requestId: string,
+    ): Promise<PollAdmin> {
+      const existing = await getPollByIdOrCodeEvenDeleted(idOrCode);
+      if (!existing) {
+        throw notFound("Poll not found", "POLL_NOT_FOUND");
+      }
+      if (viewer.kind !== "user" && !adminKey) {
+        throw unauthorized("Owner session or X-Admin-Key is required");
+      }
+      if (!isOwnerOrAdmin(existing, viewer, adminKey)) {
+        throw forbidden("You do not have permission to restore this poll");
+      }
+
+      const now = new Date();
+      if (!existing.deletedAt) {
+        return mapPollToAdmin(existing, deps.appUrl, now);
+      }
+
+      const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      if (existing.deletedAt < thirtyDaysAgo) {
+        throw gone("Poll trash retention period (30 days) has expired");
+      }
+
+      const restored = await db.$transaction(async (tx) => {
+        const poll = await tx.poll.update({
+          where: { id: existing.id },
+          data: {
+            deletedAt: null,
+            version: { increment: 1 },
+          },
+          include: { options: { orderBy: { position: "asc" } } },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            pollId: poll.id,
+            actorId: viewer.kind === "user" ? viewer.userId : null,
+            action: "POLL_RESTORED",
+            meta: { requestId } as object,
+          },
+        });
+
+        return poll;
+      });
+
+      return mapPollToAdmin(restored, deps.appUrl, now);
+    },
+
+    async duplicatePoll(
+      idOrCode: string,
+      viewer: Viewer,
+      adminKey: string | null,
+      requestId: string,
+    ): Promise<CreatePollResult> {
+      const existing = await loadOwnedPoll(idOrCode, viewer, adminKey);
+      const now = new Date();
+
+      const ownerId = viewer.kind === "user" ? viewer.userId : null;
+      let plainAdminKey: string | undefined;
+      let adminKeyHash: string | null = null;
+
+      if (!ownerId) {
+        plainAdminKey = crypto.randomBytes(32).toString("base64url");
+        adminKeyHash = crypto.createHash("sha256").update(plainAdminKey).digest("hex");
+      }
+
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const code = deps.generateCode();
+        try {
+          const created = await deps.createPollInTransaction({
+            code,
+            ownerId,
+            adminKeyHash,
+            question: existing.question,
+            description: existing.description,
+            type: existing.type,
+            maxSelections: existing.maxSelections,
+            status: "OPEN",
+            resultsVisibility: existing.resultsVisibility,
+            requireLogin: existing.requireLogin,
+            allowAnonymousName: existing.allowAnonymousName,
+            opensAt: null,
+            closesAt: null,
+            options: existing.options.map((opt, idx) => ({
+              label: opt.label,
+              position: idx,
+              color: opt.color ?? getOptionColor(idx),
+            })),
+            auditMeta: {
+              requestId,
+              duplicatedFrom: existing.id,
+              source: ownerId ? "user" : "anonymous",
+            },
+          });
+
+          return mapPollToAdmin(created, deps.appUrl, now, plainAdminKey);
+        } catch (err) {
+          if (isCodeUniqueViolation(err) && attempt < 4) {
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      throw new Error("Failed to generate unique poll code after 5 attempts");
+    },
+
+    async listPollAuditLogs(
+      idOrCode: string,
+      viewer: Viewer,
+      adminKey: string | null,
+    ): Promise<AuditLogEntry[]> {
+      const existing = await loadOwnedPoll(idOrCode, viewer, adminKey);
+      const rows = await listAuditLogsForPoll(existing.id);
+      return rows.map((row) => ({
+        id: row.id,
+        pollId: row.pollId,
+        actorId: row.actorId,
+        action: row.action,
+        meta:
+          row.meta && typeof row.meta === "object" && !Array.isArray(row.meta)
+            ? (row.meta as Record<string, unknown>)
+            : {},
+        createdAt: row.createdAt.toISOString(),
+      }));
     },
   };
 }
