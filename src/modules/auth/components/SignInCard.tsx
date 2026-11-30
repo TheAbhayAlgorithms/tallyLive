@@ -41,8 +41,7 @@ export function SignInCard({
         return;
       }
 
-      router.push(callbackUrl);
-      router.refresh();
+      window.location.assign(callbackUrl);
     } catch {
       setError("Network error while signing in.");
       setSubmitting(false);

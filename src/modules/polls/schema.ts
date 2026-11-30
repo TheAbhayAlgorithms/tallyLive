@@ -4,6 +4,7 @@ import {
   IsoDateSchema,
   PollCodeSchema,
   PollIdSchema,
+  sanitizeText,
 } from "@/modules/common/schema";
 
 export const POLL_TYPES = ["SINGLE", "MULTIPLE", "RANKED", "WORDCLOUD", "FREETEXT"] as const;
@@ -37,7 +38,15 @@ const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 
 export const CreatePollBaseSchema = z.object({
   question: cleanText(3, 300),
-  description: cleanText(1, 1000).optional(),
+  description: z
+    .string()
+    .optional()
+    .transform((val) => {
+      if (val === undefined) return undefined;
+      const cleaned = sanitizeText(val);
+      return cleaned.length === 0 ? undefined : cleaned;
+    })
+    .pipe(z.string().max(1000, "Must be at most 1000 characters").optional()),
   type: PollTypeSchema,
   options: z.array(CreatePollOptionSchema).default([]),
   maxSelections: z.number().int().min(1).default(1),
