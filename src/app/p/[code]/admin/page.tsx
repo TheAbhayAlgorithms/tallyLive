@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { effectiveStatus } from "@/modules/polls/lifecycle";
 import { PollCreatedSheet } from "@/modules/polls/components/PollCreatedSheet";
 import { getPollByCodeWithOptions } from "@/modules/polls/repo";
 
@@ -25,6 +26,8 @@ export default async function PollAdminPage({
         code={poll.code}
         question={poll.question}
         isCreated={created === "1"}
+        initialStatus={effectiveStatus(poll)}
+        initialClosesAt={poll.closesAt ? poll.closesAt.toISOString() : null}
       />
     </main>
   );

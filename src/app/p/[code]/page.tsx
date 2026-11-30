@@ -46,6 +46,7 @@ export default async function PollVotePage({
           initialPoll={poll}
           initialResults={initialResults}
           isAuthenticated={Boolean(session?.user?.id)}
+          serverNow={new Date().toISOString()}
         />
       </main>
     );

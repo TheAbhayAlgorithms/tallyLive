@@ -1,11 +1,10 @@
-import { UpdatePollInputSchema } from "@/contracts";
 import { forbidden, notImplemented } from "@/lib/errors";
 import {
   cacheControlForViewerSpecific,
   computeStrongETag,
   isIfNoneMatchHit,
   notModifiedResponse,
-  parseBody,
+  parseJsonBody,
   withHandler,
 } from "@/lib/http";
 import { pollService } from "@/modules/polls/service";
@@ -43,10 +42,10 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
 
 export const PATCH = withHandler<{ id: string }>(async (req, { params, ctx }) => {
   const { id } = await params;
-  const body = await parseBody(req, UpdatePollInputSchema);
+  const rawBody = await parseJsonBody(req);
   const updated = await pollService.updatePoll(
     id,
-    body,
+    rawBody,
     ctx.viewer,
     ctx.adminKey,
     ctx.requestId,

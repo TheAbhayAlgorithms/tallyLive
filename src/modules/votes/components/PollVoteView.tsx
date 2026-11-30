@@ -22,11 +22,17 @@ export function PollVoteView({
   initialPoll,
   initialResults,
   isAuthenticated,
+  serverNow,
 }: {
   initialPoll: PollPublic;
   initialResults: ResultsSnapshot | null;
   isAuthenticated: boolean;
+  serverNow?: string;
 }) {
+  const serverSkewMs = React.useMemo(
+    () => (serverNow ? new Date(serverNow).getTime() - Date.now() : 0),
+    [serverNow],
+  );
   const [poll, setPoll] = React.useState<PollPublic>(initialPoll);
   const [votedSnapshot, setVotedSnapshot] = React.useState<ResultsSnapshot | null>(initialResults);
   const live = useLivePoll(poll.id, votedSnapshot, {
@@ -66,11 +72,11 @@ export function PollVoteView({
       return;
     }
     const closesMs = new Date(poll.closesAt).getTime();
-    const update = () => setCountdownText(formatRemaining(closesMs - Date.now()));
+    const update = () => setCountdownText(formatRemaining(closesMs - (Date.now() + serverSkewMs)));
     update();
     const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
-  }, [poll.closesAt, effectiveStatus]);
+  }, [poll.closesAt, effectiveStatus, serverSkewMs]);
 
   const submitVote = React.useCallback(
     async (payload: CastVoteInput) => {
