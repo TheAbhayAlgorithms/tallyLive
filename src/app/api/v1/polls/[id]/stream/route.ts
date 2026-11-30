@@ -1,18 +1,20 @@
 import crypto from "crypto";
 import type { SseEvent } from "@/contracts";
+import { db } from "@/lib/db";
 import { rateLimited } from "@/lib/errors";
 import { withHandler } from "@/lib/http";
 import { getRealtimeAdapter } from "@/lib/realtime";
-import { voteService } from "@/modules/votes/service";
+import { canSeeResults } from "@/modules/polls/visibility";
+import { resolveStoredVoterId, voteService } from "@/modules/votes/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_STREAMS_PER_VOTER = 5;
 const MAX_STREAMS_PER_INSTANCE = 10_000;
-const THROTTLE_MS = 250; // max 4 results events/sec (trailing edge)
+const THROTTLE_MS = 250;
 const HEARTBEAT_MS = 15_000;
-const MAX_CONNECTION_AGE_MS = 55 * 60 * 1000; // 55 minutes
+const MAX_CONNECTION_AGE_MS = 55 * 60 * 1000;
 
 const globalForStreams = globalThis as unknown as {
   activeStreamCounts:
@@ -43,8 +45,16 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
     throw rateLimited(5, "Too many concurrent live streams");
   }
 
-  const { poll, version } = await voteService.getPollForViewer(id, ctx.viewer, ctx.adminKey);
-  const initialSnapshot = poll.viewer.canSeeResults
+  const { poll, isOwner, version } = await voteService.getPollForViewer(
+    id,
+    ctx.viewer,
+    ctx.adminKey,
+  );
+  let canSee = poll.viewer.canSeeResults;
+  let hasVoted = poll.viewer.hasVoted;
+  const storedVoterId = resolveStoredVoterId(ctx.viewer);
+
+  const initialSnapshot = canSee
     ? (await voteService.getPollResults(id, ctx.viewer, ctx.adminKey)).snapshot
     : null;
 
@@ -96,12 +106,14 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
       unsubscribe = null;
     }
     const remaining = await adapter.presence.leave(presenceChannel, clientId);
-    await adapter.publish(resultsChannel, {
-      id: `${Date.now()}`,
-      type: "presence",
-      ts: new Date().toISOString(),
-      payload: { pollId: poll.id, activeViewers: remaining },
-    }).catch(() => {});
+    await adapter
+      .publish(resultsChannel, {
+        id: `${Date.now()}`,
+        type: "presence",
+        ts: new Date().toISOString(),
+        payload: { pollId: poll.id, activeViewers: remaining },
+      })
+      .catch(() => {});
   };
 
   const stream = new ReadableStream<Uint8Array>({
@@ -117,7 +129,9 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
       };
 
       const sendSseEvent = (event: SseEvent) => {
-        safeEnqueue(`id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event.payload)}\n\n`);
+        safeEnqueue(
+          `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event.payload)}\n\n`,
+        );
       };
 
       const closeStream = async () => {
@@ -138,7 +152,9 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
 
       if (
         initialSnapshot &&
-        (lastEventVersion === null || Number.isNaN(lastEventVersion) || lastEventVersion < initialSnapshot.version)
+        (lastEventVersion === null ||
+          Number.isNaN(lastEventVersion) ||
+          lastEventVersion < initialSnapshot.version)
       ) {
         sendSseEvent({
           id: String(initialSnapshot.version),
@@ -175,9 +191,30 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
         sendSseEvent(evt);
       };
 
-      unsubscribe = await adapter.subscribe(resultsChannel, (event) => {
+      unsubscribe = await adapter.subscribe(resultsChannel, async (event) => {
         if (event.type === "results") {
-          if (!poll.viewer.canSeeResults) return;
+          // Re-evaluate AFTER_VOTE if viewer just voted without reconnecting
+          if (!canSee && poll.resultsVisibility === "AFTER_VOTE") {
+            const vote = await db.vote.findUnique({
+              where: { pollId_voterId: { pollId: poll.id, voterId: storedVoterId } },
+              select: { id: true },
+            });
+            if (vote) {
+              hasVoted = true;
+              canSee = canSeeResults(
+                {
+                  status: poll.status,
+                  opensAt: null,
+                  closesAt: poll.closesAt ? new Date(poll.closesAt) : null,
+                  resultsVisibility: poll.resultsVisibility,
+                },
+                { hasVoted, isOwner },
+              ).allowed;
+            }
+          }
+
+          if (!canSee) return;
+
           const elapsed = Date.now() - lastResultsSentAt;
           if (elapsed >= THROTTLE_MS && !throttleTimer) {
             lastResultsSentAt = Date.now();
@@ -192,6 +229,32 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
             }
           }
           return;
+        }
+
+        if (event.type === "status" && event.payload.status === "CLOSED" && !canSee) {
+          const check = canSeeResults(
+            {
+              status: "CLOSED",
+              opensAt: null,
+              closesAt: null,
+              resultsVisibility: poll.resultsVisibility,
+            },
+            { hasVoted, isOwner },
+          );
+          if (check.allowed) {
+            canSee = true;
+            try {
+              const { snapshot } = await voteService.getPollResults(id, ctx.viewer, ctx.adminKey);
+              sendSseEvent({
+                id: String(snapshot.version),
+                type: "results",
+                ts: snapshot.updatedAt,
+                payload: snapshot,
+              });
+            } catch {
+              // Ignore
+            }
+          }
         }
 
         sendSseEvent(event);
@@ -225,6 +288,7 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
+      "X-Results-Scope": isOwner ? "owner" : "viewer",
     },
   });
 });

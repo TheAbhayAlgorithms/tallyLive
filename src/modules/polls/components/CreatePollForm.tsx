@@ -57,10 +57,10 @@ const POLL_TYPE_LABELS: Record<PollType, string> = {
 };
 
 const VISIBILITY_LABELS: Record<ResultsVisibility, string> = {
-  ALWAYS: "Always visible",
-  AFTER_VOTE: "Visible after voting",
-  AFTER_CLOSE: "Visible after closing",
-  CREATOR_ONLY: "Creator only",
+  ALWAYS: "Always visible — anyone with the link sees live results",
+  AFTER_VOTE: "After voting — prevents bandwagon bias",
+  AFTER_CLOSE: "After closing — hidden until voting ends",
+  CREATOR_ONLY: "Creator only — voters see a thank-you screen",
 };
 
 function toLocalDateTimeInputValue(date: Date): string {

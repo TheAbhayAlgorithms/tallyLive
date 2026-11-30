@@ -37,10 +37,34 @@ export function PollVoteView({
   const [votedSnapshot, setVotedSnapshot] = React.useState<ResultsSnapshot | null>(initialResults);
   const live = useLivePoll(poll.id, votedSnapshot, {
     initialStatus: poll.status,
-    enabled: poll.viewer.canSeeResults,
+    enabled: poll.viewer.canSeeResults || poll.resultsVisibility === "AFTER_CLOSE",
   });
   const results = live.snapshot ?? votedSnapshot;
   const effectiveStatus = live.status ?? poll.status;
+
+  // Unlock AFTER_CLOSE results when status transitions to CLOSED via SSE
+  React.useEffect(() => {
+    if (
+      effectiveStatus === "CLOSED" &&
+      poll.resultsVisibility === "AFTER_CLOSE" &&
+      !poll.viewer.canSeeResults
+    ) {
+      fetch(`/api/v1/polls/${poll.id}/results`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json: { data: ResultsSnapshot } | null) => {
+          if (json?.data) {
+            setVotedSnapshot(json.data);
+            setPoll((prev) => ({
+              ...prev,
+              status: "CLOSED",
+              totalVotes: json.data.totalVotes,
+              viewer: { ...prev.viewer, canSeeResults: true },
+            }));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [effectiveStatus, poll.id, poll.resultsVisibility, poll.viewer.canSeeResults]);
 
   const [selectedIds, setSelectedIds] = React.useState<string[]>(initialPoll.viewer.votedOptionIds);
   const [textAnswer, setTextAnswer] = React.useState("");
@@ -412,7 +436,11 @@ export function PollVoteView({
                 {poll.resultsVisibility === "AFTER_VOTE"
                   ? "Results unlock after you vote."
                   : poll.resultsVisibility === "AFTER_CLOSE"
-                    ? "Results will be revealed when voting closes."
+                    ? `Results will be revealed when voting closes${
+                        poll.closesAt
+                          ? ` (${new Date(poll.closesAt).toLocaleString()})`
+                          : ""
+                      }.`
                     : "Results are visible to the poll creator only."}
               </span>
             </section>
