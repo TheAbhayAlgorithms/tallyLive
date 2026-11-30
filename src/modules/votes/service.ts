@@ -335,9 +335,7 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
           const effectiveStatus =
             poll.status === "CLOSED"
               ? "CLOSED"
-              : poll.closesAt && poll.closesAt.getTime() <= graceNow.getTime()
-                ? "CLOSED"
-                : computeEffectiveStatus(poll, receivedAt);
+              : computeEffectiveStatus(poll, graceNow);
           if (effectiveStatus === "DRAFT") {
             throw new AppError({
               code: "POLL_NOT_OPEN_YET",
