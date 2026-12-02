@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { PollStatus, ResultsSnapshot, SetEvent } from "@/contracts";
+import type { PollStatus, ResultsSnapshot, RoundEvent, SetEvent } from "@/contracts";
 
 export type LiveConnectionState = "live" | "reconnecting" | "offline";
 
@@ -10,6 +10,7 @@ export interface UseLivePollOptions {
   initialStatus?: PollStatus;
   enabled?: boolean;
   onSetEvent?: (payload: SetEvent["payload"]) => void;
+  onRoundEvent?: (payload: RoundEvent["payload"]) => void;
 }
 
 export interface UseLivePollResult {
@@ -53,6 +54,8 @@ export function useLivePoll(
   const sseFailureCountRef = React.useRef<number>(0);
   const onSetEventRef = React.useRef(options?.onSetEvent);
   onSetEventRef.current = options?.onSetEvent;
+  const onRoundEventRef = React.useRef(options?.onRoundEvent);
+  onRoundEventRef.current = options?.onRoundEvent;
 
   const applySnapshot = React.useCallback(
     (next: ResultsSnapshot) => {
@@ -179,6 +182,16 @@ export function useLivePoll(
         try {
           const payload = JSON.parse(evt.data) as SetEvent["payload"];
           onSetEventRef.current?.(payload);
+        } catch {
+          // Ignore malformed event
+        }
+      });
+
+      es.addEventListener("round", (evt: MessageEvent<string>) => {
+        if (disposed) return;
+        try {
+          const payload = JSON.parse(evt.data) as RoundEvent["payload"];
+          onRoundEventRef.current?.(payload);
         } catch {
           // Ignore malformed event
         }
