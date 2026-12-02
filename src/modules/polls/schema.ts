@@ -30,6 +30,7 @@ export const CreatePollOptionSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/, "Color must be a 6-digit hex code")
     .optional(),
+  isCorrect: z.boolean().optional(),
 });
 
 export type CreatePollOption = z.infer<typeof CreatePollOptionSchema>;
@@ -53,6 +54,10 @@ export const CreatePollBaseSchema = z.object({
   maxEntries: z.number().int().min(1).max(5).default(3),
   allowUpvotes: z.boolean().default(false),
   blockedTerms: z.array(cleanText(1, 60)).max(50).default([]),
+  roundsMode: z.boolean().default(false),
+  quizMode: z.boolean().default(false),
+  roundDurationSec: z.number().int().min(5).max(300).default(30),
+  revealDelaySec: z.number().int().min(0).max(10).default(3),
   resultsVisibility: ResultsVisibilitySchema.default("ALWAYS"),
   requireLogin: z.boolean().default(false),
   allowAnonymousName: z.boolean().default(false),
@@ -249,6 +254,10 @@ export const PollPublicSchema = z.object({
   maxEntries: z.number().int().min(1).max(5).optional(),
   allowUpvotes: z.boolean().optional(),
   answersLocked: z.boolean().optional(),
+  roundsMode: z.boolean().optional(),
+  quizMode: z.boolean().optional(),
+  roundDurationSec: z.number().int().min(5).max(300).optional(),
+  revealDelaySec: z.number().int().min(0).max(10).optional(),
   status: PollStatusSchema,
   options: z.array(PollOptionPublicSchema),
   resultsVisibility: ResultsVisibilitySchema,

@@ -13,13 +13,17 @@ export interface CreatePollRepoInput {
   maxEntries?: number;
   allowUpvotes?: boolean;
   blockedTerms?: string[];
+  roundsMode?: boolean;
+  quizMode?: boolean;
+  roundDurationSec?: number;
+  revealDelaySec?: number;
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
   allowAnonymousName: boolean;
   opensAt: Date | null;
   closesAt: Date | null;
-  options: Array<{ label: string; position: number; color: string }>;
+  options: Array<{ label: string; position: number; color: string; isCorrect?: boolean }>;
   auditMeta: Record<string, unknown>;
 }
 
@@ -29,6 +33,7 @@ export interface OptionRow {
   label: string;
   position: number;
   color: string | null;
+  isCorrect?: boolean;
   voteCount: number;
 }
 
@@ -44,6 +49,10 @@ export interface PollWithOptions {
   allowUpvotes?: boolean;
   answersLocked?: boolean;
   blockedTerms?: string[];
+  roundsMode?: boolean;
+  quizMode?: boolean;
+  roundDurationSec?: number;
+  revealDelaySec?: number;
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
@@ -77,6 +86,10 @@ const pollWithOptionsSelect = {
   allowUpvotes: true,
   answersLocked: true,
   blockedTerms: true,
+  roundsMode: true,
+  quizMode: true,
+  roundDurationSec: true,
+  revealDelaySec: true,
   status: true,
   resultsVisibility: true,
   requireLogin: true,
@@ -186,6 +199,10 @@ export async function createPollInTransaction(
         maxEntries: input.maxEntries ?? 3,
         allowUpvotes: input.allowUpvotes ?? false,
         blockedTerms: input.blockedTerms ?? [],
+        roundsMode: input.roundsMode ?? false,
+        quizMode: input.quizMode ?? false,
+        roundDurationSec: input.roundDurationSec ?? 30,
+        revealDelaySec: input.revealDelaySec ?? 3,
         status: input.status,
         resultsVisibility: input.resultsVisibility,
         requireLogin: input.requireLogin,

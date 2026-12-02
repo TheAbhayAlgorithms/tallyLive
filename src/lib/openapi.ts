@@ -731,6 +731,56 @@ registerRoute({
   },
 });
 
+registerRoute({
+  method: "get",
+  path: "/api/v1/polls/{id}/rounds",
+  summary: "List timed rounds for a poll",
+  tags: ["Rounds"],
+  request: { params: IdOrCodeParamSchema },
+  responses: {
+    200: {
+      description: "List of rounds",
+      content: { "application/json": { schema: z.object({ data: z.array(z.record(z.unknown())) }) } },
+    },
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/rounds/{roundId}/end",
+  summary: "End an active timed round early and reveal results",
+  tags: ["Rounds"],
+  request: {
+    params: z.object({ roundId: z.string() }),
+    headers: AdminKeyHeaderSchema,
+  },
+  responses: {
+    200: {
+      description: "Round revealed",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/polls/{id}/leaderboard",
+  summary: "Get quiz leaderboard (top 20 + viewer row)",
+  tags: ["Rounds"],
+  request: { params: IdOrCodeParamSchema },
+  responses: {
+    200: {
+      description: "Leaderboard",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    404: ProblemResponse,
+  },
+});
+
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({

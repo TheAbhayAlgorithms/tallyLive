@@ -1,16 +1,26 @@
-import { z } from "zod";
-import { forbidden, notImplemented } from "@/lib/errors";
-import { parseBody, withHandler } from "@/lib/http";
+import { ok, parseJsonBody, withHandler } from "@/lib/http";
+import { listPollRounds, startPollRound } from "@/modules/rounds/service";
 
-const StartRoundSchema = z.object({
-  durationSec: z.number().int().min(5).max(300),
-  revealDelaySec: z.number().int().min(0).max(10).default(3),
+export const GET = withHandler<{ id: string }>(async (_req, { params }) => {
+  const { id } = await params;
+  const rounds = await listPollRounds(id);
+  return {
+    data: rounds,
+    headers: {
+      "Cache-Control": "private, no-store",
+    },
+  };
 });
 
-export const POST = withHandler<{ id: string }>(async (req, { ctx }) => {
-  if (ctx.viewer.kind !== "user" && !ctx.adminKey) {
-    throw forbidden("Owner session or X-Admin-Key is required");
-  }
-  await parseBody(req, StartRoundSchema);
-  throw notImplemented("POST /api/v1/polls/{id}/rounds will be implemented in Feature 15");
+export const POST = withHandler<{ id: string }>(async (req, { params, ctx }) => {
+  const { id } = await params;
+  const rawBody = await parseJsonBody(req).catch(() => ({}));
+  const started = await startPollRound(id, rawBody, ctx.viewer, ctx.adminKey);
+  return ok(started, {
+    status: 201,
+    requestId: ctx.requestId,
+    headers: {
+      "Cache-Control": "private, no-store",
+    },
+  });
 });

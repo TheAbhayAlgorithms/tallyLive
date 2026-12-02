@@ -48,6 +48,7 @@ export const ResultsSnapshotSchema = z.object({
   options: z.array(ResultsOptionSchema),
   rankedRounds: z.array(RankedRoundSchema).optional(),
   winnerOptionId: PollIdSchema.nullable().optional(),
+  correctOptionIds: z.array(PollIdSchema).optional(),
   words: z.array(WordCountSchema).optional(),
   answers: z.array(FreeTextAnswerSchema).optional(),
   updatedAt: z.string().datetime({ offset: true }),
