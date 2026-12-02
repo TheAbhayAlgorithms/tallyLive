@@ -40,6 +40,10 @@ enum ReportReason {
   HARASSMENT
   HATE_SPEECH
   MISINFORMATION
+  HATE
+  SEXUAL
+  VIOLENCE
+  SCAM
   OTHER
 }
 
@@ -55,6 +59,8 @@ model User {
   name          String?
   emailVerified DateTime?  @db.Timestamptz
   image         String?
+  role          String     @default("USER")
+  isBanned      Boolean    @default(false)
   createdAt     DateTime   @default(now()) @db.Timestamptz
   accounts      Account[]
   sessions      Session[]
@@ -124,6 +130,11 @@ model Poll {
   embedEnabled       Boolean           @default(false)
   allowedOrigins     String[]          @default([])
   hideBranding       Boolean           @default(false)
+  underReview        Boolean           @default(false)
+  isBlocked          Boolean           @default(false)
+  suspicionScore     Int               @default(0)
+  flaggedVotesCount  Int               @default(0)
+  bannedVoterIds     String[]          @default([])
   status             PollStatus        @default(OPEN)
   resultsVisibility  ResultsVisibility @default(ALWAYS)
   requireLogin       Boolean           @default(false)
@@ -196,6 +207,7 @@ model VoteChoice {
   normalizedText String?
   isHidden       Boolean      @default(false)
   upvoteCount    Int          @default(0)
+  flaggedAt      DateTime?    @db.Timestamptz
   answerVotes    AnswerVote[]
 
   @@unique([voteId, optionId])
@@ -255,6 +267,7 @@ model Report {
   status          ReportStatus @default(OPEN)
   createdAt       DateTime     @default(now()) @db.Timestamptz
 
+  @@unique([pollId, reporterVoterId])
   @@index([status, createdAt])
 }
 
