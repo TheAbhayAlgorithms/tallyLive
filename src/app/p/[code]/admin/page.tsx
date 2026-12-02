@@ -43,6 +43,8 @@ export default async function PollAdminPage({
         description={poll.description}
         type={poll.type}
         maxSelections={poll.maxSelections}
+        roundsMode={poll.roundsMode}
+        quizMode={poll.quizMode}
         status={status}
         resultsVisibility={poll.resultsVisibility}
         requireLogin={poll.requireLogin}

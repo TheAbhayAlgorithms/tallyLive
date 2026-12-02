@@ -3,9 +3,18 @@
 import * as React from "react";
 import dynamic from "next/dynamic";
 import { Check, CheckCircle2, Clock, Download, Eye, Lock, Share2, WifiOff } from "lucide-react";
-import type { CastVoteInput, CastVoteResult, PollPublic, ResultsSnapshot } from "@/contracts";
+import type {
+  CastVoteInput,
+  CastVoteResult,
+  PollPublic,
+  ResultsSnapshot,
+  RoundEvent,
+} from "@/contracts";
 import { useCooldown } from "@/hooks/useCooldown";
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
+import { QuizLeaderboard } from "@/modules/rounds/components/QuizLeaderboard";
+import { RoundCountdown } from "@/modules/rounds/components/RoundCountdown";
+import type { LeaderboardEntry, RoundItem } from "@/modules/rounds/schema";
 import { FreeTextWall } from "@/modules/votes/components/FreeTextWall";
 import { ResultsBars } from "@/modules/votes/components/ResultsBars";
 import { WordCloudView } from "@/modules/votes/components/WordCloudView";
@@ -44,9 +53,92 @@ export function PollVoteView({
   );
   const [poll, setPoll] = React.useState<PollPublic>(initialPoll);
   const [votedSnapshot, setVotedSnapshot] = React.useState<ResultsSnapshot | null>(initialResults);
+  const [activeRound, setActiveRound] = React.useState<RoundItem | null>(null);
+  const [leaderboard, setLeaderboard] = React.useState<{
+    entries: LeaderboardEntry[];
+    viewerEntry: LeaderboardEntry | null;
+  }>({ entries: [], viewerEntry: null });
+
+  const refreshRoundsAndLeaderboard = React.useCallback(async () => {
+    if (!poll.roundsMode) return;
+    try {
+      const rRes = await fetch(`/api/v1/polls/${poll.id}/rounds`, { cache: "no-store" });
+      if (rRes.ok) {
+        const rJson = (await rRes.json()) as { data: RoundItem[] };
+        const latest = rJson.data[rJson.data.length - 1] ?? null;
+        setActiveRound(latest);
+      }
+      if (poll.quizMode) {
+        const lRes = await fetch(`/api/v1/polls/${poll.id}/leaderboard`, {
+          cache: "no-store",
+        });
+        if (lRes.ok) {
+          const lJson = (await lRes.json()) as {
+            data: { entries: LeaderboardEntry[]; viewerEntry: LeaderboardEntry | null };
+          };
+          setLeaderboard(lJson.data);
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, [poll.id, poll.quizMode, poll.roundsMode]);
+
+  React.useEffect(() => {
+    void refreshRoundsAndLeaderboard();
+  }, [refreshRoundsAndLeaderboard]);
+
+  const handleRoundEvent = React.useCallback(
+    (payload: RoundEvent["payload"]) => {
+      if (payload.status === "ACTIVE" && payload.startsAt && payload.endsAt) {
+        setActiveRound((prev) => {
+          const isNewRound = !prev || prev.index !== payload.roundIndex;
+          if (isNewRound) {
+            setPoll((p) => ({
+              ...p,
+              viewer: { ...p.viewer, hasVoted: false, canSeeResults: false, votedOptionIds: [] },
+            }));
+            setSelectedIds([]);
+          }
+          return {
+            id: payload.roundId ?? prev?.id ?? "active",
+            pollId: payload.pollId,
+            index: payload.roundIndex,
+            startsAt: payload.startsAt!,
+            endsAt: payload.endsAt!,
+            revealAt: null,
+            points: prev?.points ?? 1000,
+            status: "ACTIVE",
+            answeredCount: payload.answeredCount ?? prev?.answeredCount ?? 0,
+            serverNow: payload.serverNow,
+          };
+        });
+      } else if (payload.status === "REVEALED") {
+        void refreshRoundsAndLeaderboard();
+        fetch(`/api/v1/polls/${poll.id}/results`, { cache: "no-store" })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((json: { data: ResultsSnapshot } | null) => {
+            if (json?.data) {
+              setVotedSnapshot(json.data);
+              setPoll((p) => ({
+                ...p,
+                viewer: { ...p.viewer, canSeeResults: true },
+              }));
+            }
+          })
+          .catch(() => {});
+      }
+    },
+    [poll.id, refreshRoundsAndLeaderboard],
+  );
+
   const live = useLivePoll(poll.id, votedSnapshot, {
     initialStatus: poll.status,
-    enabled: poll.viewer.canSeeResults || poll.resultsVisibility === "AFTER_CLOSE",
+    enabled:
+      poll.viewer.canSeeResults ||
+      poll.resultsVisibility === "AFTER_CLOSE" ||
+      Boolean(poll.roundsMode),
+    onRoundEvent: poll.roundsMode ? handleRoundEvent : undefined,
   });
   const results = live.snapshot ?? votedSnapshot;
   const effectiveStatus = live.status ?? poll.status;
@@ -650,8 +742,30 @@ export function PollVoteView({
         </div>
 
         <div className="space-y-4">
+          {poll.roundsMode && activeRound?.status === "ACTIVE" && (
+            <RoundCountdown
+              startsAt={activeRound.startsAt}
+              endsAt={activeRound.endsAt}
+              serverNow={activeRound.serverNow}
+              answeredCount={activeRound.answeredCount}
+            />
+          )}
+
           {poll.viewer.canSeeResults && results ? (
             <>
+              {results.correctOptionIds && results.correctOptionIds.length > 0 && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-950"
+                >
+                  Correct answer:{" "}
+                  {poll.options
+                    .filter((o) => results.correctOptionIds?.includes(o.id))
+                    .map((o) => o.label)
+                    .join(", ")}
+                </div>
+              )}
+
               {poll.type === "WORDCLOUD" ? (
                 <WordCloudView
                   words={results.words ?? []}
@@ -669,6 +783,13 @@ export function PollVoteView({
                   pollType={poll.type}
                   viewerChoice={poll.viewer.votedOptionIds}
                   animate={true}
+                />
+              )}
+
+              {poll.quizMode && leaderboard.entries.length > 0 && (
+                <QuizLeaderboard
+                  entries={leaderboard.entries}
+                  viewerEntry={leaderboard.viewerEntry}
                 />
               )}
 

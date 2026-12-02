@@ -35,6 +35,8 @@ import type {
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/modules/templates/schema";
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
 import { ShareSheet } from "@/modules/share/components/ShareSheet";
+import { QuizLeaderboard } from "@/modules/rounds/components/QuizLeaderboard";
+import type { LeaderboardEntry, RoundItem } from "@/modules/rounds/schema";
 import { FreeTextWall } from "@/modules/votes/components/FreeTextWall";
 import { ResultsBars } from "@/modules/votes/components/ResultsBars";
 import { WordCloudView } from "@/modules/votes/components/WordCloudView";
@@ -54,6 +56,8 @@ export interface PollAdminInitialProps {
   description: string | null;
   type: PollType;
   maxSelections: number;
+  roundsMode?: boolean;
+  quizMode?: boolean;
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
@@ -174,6 +178,38 @@ export function PollAdminClient(props: PollAdminInitialProps) {
   const [templateSavedMsg, setTemplateSavedMsg] = React.useState<string | null>(
     null,
   );
+  const [roundsList, setRoundsList] = React.useState<RoundItem[]>([]);
+  const [leaderboardData, setLeaderboardData] = React.useState<{
+    entries: LeaderboardEntry[];
+    viewerEntry: LeaderboardEntry | null;
+  } | null>(null);
+  const [roundBusy, setRoundBusy] = React.useState(false);
+
+  const loadRoundsAndLeaderboard = React.useCallback(async () => {
+    if (!props.roundsMode && !props.quizMode) return;
+    const rRes = await fetch(`/api/v1/polls/${props.code}/rounds`, { cache: "no-store" });
+    if (rRes.ok) {
+      const rJson = (await rRes.json()) as { data: RoundItem[] };
+      setRoundsList(rJson.data);
+    }
+    if (props.quizMode) {
+      const lRes = await fetch(`/api/v1/polls/${props.code}/leaderboard`, {
+        cache: "no-store",
+      });
+      if (lRes.ok) {
+        const lJson = (await lRes.json()) as {
+          data: { entries: LeaderboardEntry[]; viewerEntry: LeaderboardEntry | null };
+        };
+        setLeaderboardData(lJson.data);
+      }
+    }
+  }, [props.code, props.quizMode, props.roundsMode]);
+
+  React.useEffect(() => {
+    if (authStatus === "authorized") {
+      void loadRoundsAndLeaderboard();
+    }
+  }, [authStatus, loadRoundsAndLeaderboard]);
 
   // Live results subscription
   const live = useLivePoll(props.id, props.initialSnapshot, {
@@ -951,6 +987,78 @@ export function PollAdminClient(props: PollAdminInitialProps) {
               <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
                 {templateSavedMsg}
               </p>
+            )}
+
+            {(props.roundsMode || props.quizMode) && (
+              <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 dark:border-indigo-900 dark:bg-indigo-950/20">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
+                      Timed Rounds &amp; Quiz Console
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {roundsList.length === 0
+                        ? "No rounds started yet."
+                        : `Current round #${(roundsList[roundsList.length - 1]?.index ?? 0) + 1}: ${roundsList[roundsList.length - 1]?.status}`}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={roundBusy}
+                      onClick={() => {
+                        setRoundBusy(true);
+                        void (async () => {
+                          try {
+                            await fetch(`/api/v1/polls/${props.code}/rounds`, {
+                              method: "POST",
+                              headers: adminHeaders(),
+                              body: JSON.stringify({}),
+                            });
+                            await loadRoundsAndLeaderboard();
+                          } finally {
+                            setRoundBusy(false);
+                          }
+                        })();
+                      }}
+                      className="rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      Start round
+                    </button>
+                    {roundsList[roundsList.length - 1]?.status === "ACTIVE" && (
+                      <button
+                        type="button"
+                        disabled={roundBusy}
+                        onClick={() => {
+                          const active = roundsList[roundsList.length - 1];
+                          if (!active) return;
+                          setRoundBusy(true);
+                          void (async () => {
+                            try {
+                              await fetch(`/api/v1/rounds/${active.id}/end`, {
+                                method: "POST",
+                                headers: adminHeaders(),
+                              });
+                              await loadRoundsAndLeaderboard();
+                            } finally {
+                              setRoundBusy(false);
+                            }
+                          })();
+                        }}
+                        className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                      >
+                        End early &amp; reveal
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {props.quizMode && leaderboardData && (
+                  <QuizLeaderboard
+                    entries={leaderboardData.entries}
+                    viewerEntry={leaderboardData.viewerEntry}
+                  />
+                )}
+              </div>
             )}
 
             <div className="flex flex-wrap gap-2">
