@@ -153,8 +153,9 @@ model Poll {
   votes     Vote[]
   rounds    Round[]
   reports   Report[]
-  auditLogs AuditLog[]
-  scores    Score[]
+  auditLogs   AuditLog[]
+  scores      Score[]
+  statMinutes PollStatMinute[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@index([status, closesAt])
@@ -187,8 +188,11 @@ model Vote {
   user          User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   ipHash        String?
   userAgentHash String?
-  country       String?
-  createdAt     DateTime     @default(now()) @db.Timestamptz
+  country        String?
+  deviceClass    String?      @db.VarChar(16)
+  browserFamily  String?      @db.VarChar(32)
+  referrerSource String?      @db.VarChar(32)
+  createdAt      DateTime     @default(now()) @db.Timestamptz
   choices       VoteChoice[]
 
   @@index([pollId, voterId])
@@ -255,6 +259,16 @@ model Score {
 
   @@unique([pollId, voterId])
   @@index([pollId, points(sort: Desc)])
+}
+
+model PollStatMinute {
+  pollId String
+  poll   Poll     @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  minute DateTime @db.Timestamptz
+  votes  Int      @default(0)
+
+  @@id([pollId, minute])
+  @@index([pollId, minute])
 }
 
 model Report {
