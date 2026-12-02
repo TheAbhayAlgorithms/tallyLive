@@ -1,13 +1,14 @@
-import { z } from "zod";
 import { RATE_LIMIT_POLICIES } from "@/config/limits";
-import { cleanText } from "@/contracts";
-import { notImplemented, rateLimited } from "@/lib/errors";
-import { checkRateLimit, getClientIp, hashIpAddress, parseBody, withHandler } from "@/lib/http";
-
-const ReportBodySchema = z.object({
-  reason: z.enum(["SPAM", "HARASSMENT", "HATE_SPEECH", "MISINFORMATION", "OTHER"]),
-  note: cleanText(1, 500).optional(),
-});
+import { rateLimited } from "@/lib/errors";
+import {
+  checkRateLimit,
+  getClientIp,
+  hashIpAddress,
+  ok,
+  parseJsonBody,
+  withHandler,
+} from "@/lib/http";
+import { submitPollReport } from "@/modules/moderation/service";
 
 export const POST = withHandler<{ id: string }>(async (req, { params, ctx }) => {
   const { id } = await params;
@@ -24,6 +25,12 @@ export const POST = withHandler<{ id: string }>(async (req, { params, ctx }) => 
     throw rateLimited(rl.retryAfterSeconds);
   }
 
-  await parseBody(req, ReportBodySchema);
-  throw notImplemented("POST /api/v1/polls/{id}/reports will be implemented in Feature 18");
+  const rawBody = await parseJsonBody(req);
+  const result = await submitPollReport(id, rawBody, ctx.viewer);
+
+  return ok(result, {
+    status: result.duplicate ? 200 : 201,
+    requestId: ctx.requestId,
+    rateLimit: rl,
+  });
 });
