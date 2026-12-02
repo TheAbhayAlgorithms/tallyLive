@@ -41,7 +41,13 @@ function OfflineBanner() {
   );
 }
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({
+  children,
+  nonce,
+}: {
+  children: React.ReactNode;
+  nonce?: string;
+}) {
   const [queryClient] = React.useState(
     () =>
       new QueryClient({
@@ -60,6 +66,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       defaultTheme="system"
       enableSystem
       themes={["light", "dark", "high-contrast"]}
+      nonce={nonce}
     >
       <SessionProvider>
         <QueryClientProvider client={queryClient}>

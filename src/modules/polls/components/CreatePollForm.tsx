@@ -23,6 +23,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, GripVertical, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useFieldArray, useForm } from "react-hook-form";
 import type { z } from "zod";
+import { useCooldown } from "@/hooks/useCooldown";
 import {
   CreatePollInputSchema,
   POLL_TYPES,
@@ -148,6 +149,9 @@ export function CreatePollForm() {
   const [closeLocalValue, setCloseLocalValue] = React.useState("");
   const [serverError, setServerError] = React.useState<string | null>(null);
   const [savedDraft, setSavedDraft] = React.useState<CreatePollFormValues | null>(null);
+  const [honeypot, setHoneypot] = React.useState("");
+  const { secondsLeft: cooldownSec, startFromResponse, isCoolingDown } = useCooldown();
+  const formStartedAtRef = React.useRef<number>(Date.now());
   const idempotencyKeyRef = React.useRef<string>(
     typeof crypto !== "undefined" ? crypto.randomUUID() : `idem-${Date.now()}-000000`,
   );
@@ -295,6 +299,8 @@ export function CreatePollForm() {
       ...values,
       opensAt: values.opensAt ? values.opensAt.toISOString() : undefined,
       closesAt: values.closesAt ? values.closesAt.toISOString() : undefined,
+      _hp: honeypot,
+      _startedAt: formStartedAtRef.current,
     };
 
     try {
@@ -308,6 +314,11 @@ export function CreatePollForm() {
       });
 
       if (!res.ok) {
+        if (res.status === 429) {
+          const secs = startFromResponse(res);
+          setServerError(`Rate limit reached — please wait ${secs}s before creating another poll.`);
+          return;
+        }
         const problem = (await res.json().catch(() => null)) as {
           detail?: string;
           errors?: Array<{ path: string; message: string }>;
@@ -409,6 +420,18 @@ export function CreatePollForm() {
         noValidate
         className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7"
       >
+        <div aria-hidden="true" className="hidden">
+          <label htmlFor="poll-website-hp">Leave this field empty</label>
+          <input
+            id="poll-website-hp"
+            name="website"
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={honeypot}
+            onChange={(e) => setHoneypot(e.target.value)}
+          />
+        </div>
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label htmlFor="poll-question" className="text-sm font-semibold text-slate-900">
@@ -642,21 +665,27 @@ export function CreatePollForm() {
           )}
         </div>
 
-        {serverError && (
+        {(serverError || isCoolingDown) && (
           <div
             role="alert"
             className="rounded-lg border border-red-300 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-900"
           >
-            {serverError}
+            {isCoolingDown
+              ? `Too many requests — try again in ${cooldownSec}s.`
+              : serverError}
           </div>
         )}
 
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={isSubmitting || isCoolingDown}
           className="h-11 w-full rounded-lg bg-indigo-700 px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:opacity-50 cursor-pointer"
         >
-          {isSubmitting ? "Creating Poll..." : "Create Poll"}
+          {isCoolingDown
+            ? `Try again in ${cooldownSec}s`
+            : isSubmitting
+              ? "Creating Poll..."
+              : "Create Poll"}
         </button>
       </form>
     </div>
