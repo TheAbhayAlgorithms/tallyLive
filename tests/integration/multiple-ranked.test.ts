@@ -97,7 +97,7 @@ describe("Feature 8 — Multiple-choice & Ranked-choice integration", () => {
         { kind: "anonymous", voterId: "rank-v1" },
         { ip: "127.0.0.1", userAgent: "vitest", requestId: "rr0" },
       ),
-    ).rejects.toMatchObject({ status: 422 });
+    ).rejects.toThrowError(/Duplicate options in ranking/);
 
     // Reject foreign option ID with OPTION_INVALID
     await expect(
