@@ -217,7 +217,12 @@ export function withHandler<TParams = Record<string, string>>(handler: RouteHand
     };
 
     try {
-      if ((BODY_METHODS.has(req.method) || req.method === "DELETE") && !identity.embedPollId) {
+      const isEmbedTokenIssue = req.nextUrl.pathname.startsWith("/api/v1/embed/token");
+      if (
+        (BODY_METHODS.has(req.method) || req.method === "DELETE") &&
+        !identity.embedPollId &&
+        !isEmbedTokenIssue
+      ) {
         assertSameOriginCsrf(req);
       }
 
