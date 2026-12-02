@@ -812,6 +812,68 @@ registerRoute({
   },
 });
 
+registerRoute({
+  method: "get",
+  path: "/api/v1/admin/reports",
+  summary: "List poll abuse reports for admin review",
+  tags: ["Moderation"],
+  responses: {
+    200: {
+      description: "Reports queue",
+      content: { "application/json": { schema: z.object({ data: z.array(z.record(z.unknown())) }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/admin/reports/{reportId}/action",
+  summary: "Dismiss report, hide poll, or ban creator",
+  tags: ["Moderation"],
+  request: {
+    params: z.object({ reportId: z.string() }),
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({ action: z.enum(["DISMISS", "HIDE_POLL", "BAN_CREATOR"]) }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Action applied",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls/{id}/suspicious-votes",
+  summary: "Flag clustered suspicious votes without deleting and recompute counts",
+  tags: ["Moderation"],
+  request: {
+    params: IdOrCodeParamSchema,
+    headers: AdminKeyHeaderSchema,
+  },
+  responses: {
+    200: {
+      description: "Suspicious votes flagged",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({

@@ -20,6 +20,10 @@ export interface CreatePollRepoInput {
   embedEnabled?: boolean;
   allowedOrigins?: string[];
   hideBranding?: boolean;
+  underReview?: boolean;
+  isBlocked?: boolean;
+  suspicionScore?: number;
+  flaggedVotesCount?: number;
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
@@ -59,6 +63,10 @@ export interface PollWithOptions {
   embedEnabled?: boolean;
   allowedOrigins?: string[];
   hideBranding?: boolean;
+  underReview?: boolean;
+  isBlocked?: boolean;
+  suspicionScore?: number;
+  flaggedVotesCount?: number;
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
@@ -99,6 +107,10 @@ const pollWithOptionsSelect = {
   embedEnabled: true,
   allowedOrigins: true,
   hideBranding: true,
+  underReview: true,
+  isBlocked: true,
+  suspicionScore: true,
+  flaggedVotesCount: true,
   status: true,
   resultsVisibility: true,
   requireLogin: true,
