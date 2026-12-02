@@ -7,6 +7,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  BookmarkPlus,
   Check,
   Clock,
   Copy,
@@ -30,6 +31,7 @@ import type {
   ResultsSnapshot,
   ResultsVisibility,
 } from "@/contracts";
+import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/modules/templates/schema";
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
 import { ShareSheet } from "@/modules/share/components/ShareSheet";
 import { ResultsBars } from "@/modules/votes/components/ResultsBars";
@@ -80,13 +82,12 @@ const VISIBILITY_OPTIONS: Array<{ value: ResultsVisibility; label: string }> = [
   { value: "CREATOR_ONLY", label: "Creator only" },
 ];
 
-function escapeCsvCell(raw: string | number): string {
-  const str = String(raw);
-  const formulaSafe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
-  if (/[",\n\r]/.test(formulaSafe)) {
-    return `"${formulaSafe.replace(/"/g, '""')}"`;
-  }
-  return formulaSafe;
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const quoted = header.match(/filename="([^"]+)"/i);
+  if (quoted?.[1]) return quoted[1];
+  const bare = header.match(/filename=([^;\s]+)/i);
+  return bare?.[1] ?? null;
 }
 
 function toDatetimeLocalValue(iso: string | null): string {
@@ -154,6 +155,22 @@ export function PollAdminClient(props: PollAdminInitialProps) {
   const [auditLogs, setAuditLogs] = React.useState<AuditLogEntry[]>([]);
   const [auditLoading, setAuditLoading] = React.useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = React.useState("");
+
+  // Export & Save-as-template states
+  const [exportScope, setExportScope] = React.useState<"raw" | "summary">("raw");
+  const [exportBusyFormat, setExportBusyFormat] = React.useState<
+    "csv" | "json" | "xlsx" | null
+  >(null);
+  const [showSaveTemplate, setShowSaveTemplate] = React.useState(false);
+  const [templateTitle, setTemplateTitle] = React.useState(
+    props.question.slice(0, 100),
+  );
+  const [templateCategory, setTemplateCategory] =
+    React.useState<TemplateCategory>("Team");
+  const [templateBusy, setTemplateBusy] = React.useState(false);
+  const [templateSavedMsg, setTemplateSavedMsg] = React.useState<string | null>(
+    null,
+  );
 
   // Live results subscription
   const live = useLivePoll(props.id, props.initialSnapshot, {
@@ -601,47 +618,75 @@ export function PollAdminClient(props: PollAdminInitialProps) {
     }
   }
 
-  function downloadExport(format: "csv" | "json") {
-    const snap = ownerSnapshot ?? props.initialSnapshot;
-    const rows = snap?.options ?? [];
-    if (format === "json") {
-      const content = JSON.stringify(
+  async function handleSaveAsTemplate(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanTitle = templateTitle.trim();
+    if (cleanTitle.length < 2) {
+      setActionError("Template title must be at least 2 characters.");
+      return;
+    }
+    setTemplateBusy(true);
+    setActionError(null);
+    setSaveNotice(null);
+    setTemplateSavedMsg(null);
+    try {
+      const res = await fetch("/api/v1/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: cleanTitle,
+          category: templateCategory,
+          pollId: props.id,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { detail?: string } | null;
+        setActionError(err?.detail ?? "Failed to save template");
+        return;
+      }
+      setShowSaveTemplate(false);
+      setTemplateSavedMsg(`Saved "${cleanTitle}" to My Templates (${templateCategory}).`);
+      setSaveNotice("Template saved to My Templates");
+    } finally {
+      setTemplateBusy(false);
+    }
+  }
+
+  async function downloadExport(
+    format: "csv" | "json" | "xlsx",
+    scope: "summary" | "raw",
+  ) {
+    setExportBusyFormat(format);
+    setActionError(null);
+    try {
+      const res = await fetch(
+        `/api/v1/polls/${props.code}/export?format=${format}&scope=${scope}`,
         {
-          meta: {
-            question,
-            code: props.code,
-            status,
-            totalVotes,
-            exportedAt: new Date().toISOString(),
-          },
-          results: rows,
+          headers: adminInfo?.adminKey ? { "X-Admin-Key": adminInfo.adminKey } : undefined,
+          cache: "no-store",
         },
-        null,
-        2,
       );
-      const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { detail?: string } | null;
+        setActionError(err?.detail ?? "Export failed. Please try again.");
+        return;
+      }
+      const blob = await res.blob();
+      const fallbackFilename = `poll-${props.code}-${scope}.${format}`;
+      const filename =
+        parseContentDispositionFilename(res.headers.get("Content-Disposition")) ??
+        fallbackFilename;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `poll-${props.code}-summary.json`;
+      a.download = filename;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
       URL.revokeObjectURL(url);
-      return;
+    } finally {
+      setExportBusyFormat(null);
     }
-
-    const csvLines = [
-      ["Option", "Votes", "Percent"].map(escapeCsvCell).join(","),
-      ...rows.map((opt) =>
-        [opt.label, opt.count, opt.percent].map(escapeCsvCell).join(","),
-      ),
-    ].join("\n");
-    const blob = new Blob([`\uFEFF${csvLines}`], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `poll-${props.code}-summary.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
   }
 
   if (authStatus === "checking") {
@@ -799,16 +844,104 @@ export function PollAdminClient(props: PollAdminInitialProps) {
               <h2 className="text-sm font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                 Lifecycle Controls
               </h2>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleDuplicatePoll()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              >
-                <CopyPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Duplicate poll</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {props.isSessionOwner && (
+                  <button
+                    type="button"
+                    disabled={busy || templateBusy}
+                    onClick={() => {
+                      setTemplateSavedMsg(null);
+                      setShowSaveTemplate((prev) => !prev);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  >
+                    <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Save as template</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleDuplicatePoll()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                >
+                  <CopyPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Duplicate poll</span>
+                </button>
+              </div>
             </div>
+
+            {showSaveTemplate && props.isSessionOwner && (
+              <form
+                onSubmit={(e) => void handleSaveAsTemplate(e)}
+                className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900 dark:bg-indigo-950/30"
+              >
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="min-w-[200px] flex-1 space-y-1">
+                    <label
+                      htmlFor="save-template-title"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      Template title
+                    </label>
+                    <input
+                      id="save-template-title"
+                      type="text"
+                      value={templateTitle}
+                      onChange={(e) => setTemplateTitle(e.target.value)}
+                      maxLength={120}
+                      required
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="save-template-category"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      Category
+                    </label>
+                    <select
+                      id="save-template-category"
+                      value={templateCategory}
+                      onChange={(e) =>
+                        setTemplateCategory(e.target.value as TemplateCategory)
+                      }
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    >
+                      {TEMPLATE_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={templateBusy}
+                      className="rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      {templateBusy ? "Saving..." : "Save template"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={templateBusy}
+                      onClick={() => setShowSaveTemplate(false)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            {templateSavedMsg && (
+              <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                {templateSavedMsg}
+              </p>
+            )}
 
             <div className="flex flex-wrap gap-2">
               {status !== "CLOSED" ? (
@@ -1231,29 +1364,86 @@ export function PollAdminClient(props: PollAdminInitialProps) {
 
       {/* TAB 5: Export */}
       {activeTab === "export" && (
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Export Results
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Download a formula-safe UTF-8 CSV or structured JSON summary snapshot of your current poll counts.
-          </p>
+        <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="space-y-1">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Export Results
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              Stream formula-safe UTF-8 CSV (BOM-encoded for Excel), structured JSON, or multi-sheet XLSX workbooks directly from the server.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <span className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Export scope
+            </span>
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-950">
+              <button
+                type="button"
+                aria-pressed={exportScope === "raw"}
+                onClick={() => setExportScope("raw")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  exportScope === "raw"
+                    ? "bg-white text-indigo-700 shadow-xs dark:bg-slate-800 dark:text-indigo-300"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                }`}
+              >
+                Raw votes + summary
+              </button>
+              <button
+                type="button"
+                aria-pressed={exportScope === "summary"}
+                onClick={() => setExportScope("summary")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  exportScope === "summary"
+                    ? "bg-white text-indigo-700 shadow-xs dark:bg-slate-800 dark:text-indigo-300"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                }`}
+              >
+                Summary only
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {exportScope === "raw"
+                ? "Includes poll metadata, aggregate totals, and anonymized voter rows (real user identity is included only when login-required public votes is enabled)."
+                : "Includes poll metadata and aggregate option counts without individual vote records."}
+            </p>
+          </div>
+
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={() => downloadExport("csv")}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 cursor-pointer"
+              disabled={exportBusyFormat !== null}
+              onClick={() => void downloadExport("csv", exportScope)}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-60 cursor-pointer"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Download CSV summary</span>
+              <span>
+                {exportBusyFormat === "csv" ? "Exporting CSV..." : "Download CSV"}
+              </span>
             </button>
             <button
               type="button"
-              onClick={() => downloadExport("json")}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              disabled={exportBusyFormat !== null}
+              onClick={() => void downloadExport("json", exportScope)}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Download JSON summary</span>
+              <span>
+                {exportBusyFormat === "json" ? "Exporting JSON..." : "Download JSON"}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={exportBusyFormat !== null}
+              onClick={() => void downloadExport("xlsx", exportScope)}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {exportBusyFormat === "xlsx" ? "Exporting XLSX..." : "Download XLSX"}
+              </span>
             </button>
           </div>
         </section>

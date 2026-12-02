@@ -1,9 +1,9 @@
 import crypto from "crypto";
-import { gone, notFound } from "@/lib/errors";
+import { forbidden, gone, notFound } from "@/lib/errors";
 import type { Viewer } from "@/lib/http";
-import { requireOwnerOrAdminKey } from "@/modules/auth/guards";
 import { computeEffectiveStatus } from "@/modules/polls/visibility";
 import { computeLargestRemainderPercentages } from "@/modules/votes/rounding";
+import { isOwnerOrAdmin } from "@/modules/votes/service";
 import { formatCsvRow, slugifyFilename, UTF8_BOM } from "./csv";
 import {
   fetchVoteExportBatch,
@@ -308,7 +308,9 @@ export async function buildPollExportResponsePayload(params: {
   if (!poll) throw notFound("Poll not found", "POLL_NOT_FOUND");
   if (poll.deletedAt) throw gone("Poll has been deleted");
 
-  requireOwnerOrAdminKey(poll, params.viewer, params.adminKey);
+  if (!isOwnerOrAdmin(poll, params.viewer, params.adminKey)) {
+    throw forbidden("You do not have permission to export this poll");
+  }
 
   const now = new Date();
   const status = computeEffectiveStatus(poll, now);
