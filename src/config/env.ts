@@ -21,12 +21,29 @@ export const envSchema = z.object({
   TURNSTILE_SITE_KEY: z.string().optional().default(""),
   TURNSTILE_SECRET_KEY: z.string().optional().default(""),
   MIN_FORM_SUBMIT_MS: z.coerce.number().int().min(0).max(60_000).default(50),
+  FEATURE_ROUNDS: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  FEATURE_EMBEDS: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  FEATURE_STRICT_VOTING: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
 });
 
 export type Env = z.infer<typeof envSchema>;
 
 export function parseEnv(rawEnv: Record<string, string | undefined> = process.env): Env {
-  const parsed = envSchema.safeParse(rawEnv);
+  const normalizedEnv: Record<string, string | undefined> = { ...rawEnv };
+  if (!normalizedEnv.APP_URL && normalizedEnv.VERCEL_URL) {
+    normalizedEnv.APP_URL = `https://${normalizedEnv.VERCEL_URL}`;
+  }
+
+  const parsed = envSchema.safeParse(normalizedEnv);
   if (!parsed.success) {
     const details = parsed.error.issues
       .map((issue) => `  - ${issue.path.join(".") || "env"}: ${issue.message}`)
@@ -36,4 +53,22 @@ export function parseEnv(rawEnv: Record<string, string | undefined> = process.en
   return parsed.data;
 }
 
-export const env: Env = parseEnv();
+function loadEnv(): Env {
+  if (process.env.NEXT_PHASE === "phase-production-build") {
+    return parseEnv({
+      ...process.env,
+      DATABASE_URL:
+        process.env.DATABASE_URL ?? "postgresql://build:build@localhost:5432/pollpulse",
+      REDIS_URL: process.env.REDIS_URL ?? "redis://localhost:6379",
+      AUTH_SECRET: process.env.AUTH_SECRET ?? "build-placeholder-auth-secret-32chars",
+      VOTER_COOKIE_SECRET:
+        process.env.VOTER_COOKIE_SECRET ?? "build-placeholder-cookie-secret-32c",
+      APP_URL:
+        process.env.APP_URL ??
+        (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000"),
+    });
+  }
+  return parseEnv();
+}
+
+export const env: Env = loadEnv();

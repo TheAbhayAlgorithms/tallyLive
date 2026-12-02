@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev --turbopack",
     "build:embed": "esbuild src/embed/embed.ts --bundle --minify --outfile=public/embed.js --target=es2020",
-    "build": "pnpm build:embed && next build",
+    "build": "prisma generate && pnpm build:embed && next build",
+    "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
