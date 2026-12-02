@@ -37,7 +37,8 @@ export default async function EmbedPollPage({
     );
   }
 
-  if (poll.allowedOrigins.length > 0) {
+  const allowedOrigins = poll.allowedOrigins ?? [];
+  if (allowedOrigins.length > 0) {
     const reqHeaders = await headers();
     const referer = reqHeaders.get("referer");
     let refererOrigin: string | null = null;
@@ -48,7 +49,7 @@ export default async function EmbedPollPage({
         refererOrigin = null;
       }
     }
-    if (refererOrigin && !isOriginAllowedForEmbed(refererOrigin, poll.allowedOrigins)) {
+    if (refererOrigin && !isOriginAllowedForEmbed(refererOrigin, allowedOrigins)) {
       return (
         <main className="fixed inset-0 z-50 flex items-center justify-center bg-white p-6 text-center text-slate-900">
           <p className="text-sm font-semibold">
@@ -104,7 +105,7 @@ export default async function EmbedPollPage({
       showResults={showResults}
       compact={compact}
       accent={accent}
-      hideBranding={poll.hideBranding}
+      hideBranding={Boolean(poll.hideBranding)}
     />
   );
 }
