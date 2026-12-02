@@ -781,6 +781,37 @@ registerRoute({
   },
 });
 
+registerRoute({
+  method: "post",
+  path: "/api/v1/embed/token",
+  summary: "Issue a short-lived signed embed voting token (24h)",
+  tags: ["Embed"],
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({ pollId: z.string() }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Embed token issued",
+      content: {
+        "application/json": {
+          schema: z.object({
+            data: z.object({ token: z.string(), expiresAt: z.string() }),
+          }),
+        },
+      },
+    },
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({

@@ -17,6 +17,9 @@ export interface CreatePollRepoInput {
   quizMode?: boolean;
   roundDurationSec?: number;
   revealDelaySec?: number;
+  embedEnabled?: boolean;
+  allowedOrigins?: string[];
+  hideBranding?: boolean;
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
@@ -53,6 +56,9 @@ export interface PollWithOptions {
   quizMode?: boolean;
   roundDurationSec?: number;
   revealDelaySec?: number;
+  embedEnabled?: boolean;
+  allowedOrigins?: string[];
+  hideBranding?: boolean;
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
@@ -90,6 +96,9 @@ const pollWithOptionsSelect = {
   quizMode: true,
   roundDurationSec: true,
   revealDelaySec: true,
+  embedEnabled: true,
+  allowedOrigins: true,
+  hideBranding: true,
   status: true,
   resultsVisibility: true,
   requireLogin: true,

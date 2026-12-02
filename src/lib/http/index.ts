@@ -27,6 +27,7 @@ export interface RequestContext {
   requestId: string;
   viewer: Viewer;
   adminKey: string | null;
+  embedPollId?: string;
   rateLimit?: RateLimitResult;
 }
 
@@ -212,10 +213,11 @@ export function withHandler<TParams = Record<string, string>>(handler: RouteHand
       requestId,
       viewer: identity.viewer,
       adminKey: identity.adminKey,
+      embedPollId: identity.embedPollId,
     };
 
     try {
-      if (BODY_METHODS.has(req.method) || req.method === "DELETE") {
+      if ((BODY_METHODS.has(req.method) || req.method === "DELETE") && !identity.embedPollId) {
         assertSameOriginCsrf(req);
       }
 
@@ -245,7 +247,10 @@ export function withHandler<TParams = Record<string, string>>(handler: RouteHand
         });
       }
 
-      if (identity.cookieToSet) {
+      if (
+        identity.cookieToSet &&
+        !req.nextUrl.pathname.startsWith("/api/v1/embed/token")
+      ) {
         attachVoterCookie(response, identity.cookieToSet);
       }
 

@@ -107,6 +107,15 @@ function mapPollToAdmin(
     ...("revealDelaySec" in record && typeof record.revealDelaySec === "number"
       ? { revealDelaySec: record.revealDelaySec }
       : {}),
+    ...("embedEnabled" in record && typeof record.embedEnabled === "boolean"
+      ? { embedEnabled: record.embedEnabled }
+      : {}),
+    ...("hideBranding" in record && typeof record.hideBranding === "boolean"
+      ? { hideBranding: record.hideBranding }
+      : {}),
+    ...("allowedOrigins" in record && Array.isArray(record.allowedOrigins)
+      ? { allowedOrigins: record.allowedOrigins }
+      : {}),
     status: effectiveStatus(record, now),
     options: record.options.map((o) => ({
       id: o.id,
@@ -437,6 +446,15 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
               : {}),
             ...(input.blockedTerms !== undefined
               ? { blockedTerms: input.blockedTerms }
+              : {}),
+            ...(input.embedEnabled !== undefined
+              ? { embedEnabled: input.embedEnabled }
+              : {}),
+            ...(input.allowedOrigins !== undefined
+              ? { allowedOrigins: input.allowedOrigins }
+              : {}),
+            ...(input.hideBranding !== undefined
+              ? { hideBranding: input.hideBranding }
               : {}),
             ...(input.options !== undefined && existing.totalVotes === 0
               ? {

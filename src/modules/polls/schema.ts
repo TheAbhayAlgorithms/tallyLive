@@ -163,6 +163,9 @@ export const UpdatePollInputSchema = z
     allowUpvotes: z.boolean().optional(),
     answersLocked: z.boolean().optional(),
     blockedTerms: z.array(cleanText(1, 60)).max(50).optional(),
+    embedEnabled: z.boolean().optional(),
+    allowedOrigins: z.array(cleanText(1, 200)).max(20).optional(),
+    hideBranding: z.boolean().optional(),
     options: z.array(CreatePollOptionSchema).optional(),
     version: z.number().int().positive().optional(),
   })
@@ -258,6 +261,8 @@ export const PollPublicSchema = z.object({
   quizMode: z.boolean().optional(),
   roundDurationSec: z.number().int().min(5).max(300).optional(),
   revealDelaySec: z.number().int().min(0).max(10).optional(),
+  embedEnabled: z.boolean().optional(),
+  hideBranding: z.boolean().optional(),
   status: PollStatusSchema,
   options: z.array(PollOptionPublicSchema),
   resultsVisibility: ResultsVisibilitySchema,
@@ -276,6 +281,7 @@ export const PollAdminSchema = PollPublicSchema.extend({
   adminUrl: z.string().url(),
   version: z.number().int().positive().optional(),
   allowAnonymousName: z.boolean().optional(),
+  allowedOrigins: z.array(z.string()).optional(),
 });
 
 export type PollAdmin = z.infer<typeof PollAdminSchema>;

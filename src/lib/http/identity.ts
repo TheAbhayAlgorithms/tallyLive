@@ -2,6 +2,7 @@ import crypto from "crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { env } from "@/config/env";
 import { auth } from "@/lib/auth";
+import { verifyEmbedToken } from "@/modules/embed/token";
 
 export const VOTER_COOKIE_NAME = "pp_voter";
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
@@ -14,6 +15,7 @@ export interface ResolvedIdentity {
   viewer: Viewer;
   adminKey: string | null;
   cookieToSet: string | null;
+  embedPollId?: string;
 }
 
 function signVoterToken(token: string, secret: string = env.VOTER_COOKIE_SECRET): string {
@@ -65,6 +67,23 @@ export function getAdminKey(req: NextRequest): string | null {
 
 export async function resolveIdentity(req: NextRequest): Promise<ResolvedIdentity> {
   const adminKey = getAdminKey(req);
+
+  const authz = req.headers.get("authorization");
+  if (authz && authz.startsWith("Bearer ")) {
+    const embed = verifyEmbedToken(authz.slice(7).trim());
+    if (embed) {
+      return {
+        viewer: {
+          kind: "anonymous",
+          voterId: `embed:${embed.pollId}:${embed.nonce}`,
+        },
+        adminKey,
+        cookieToSet: null,
+        embedPollId: embed.pollId,
+      };
+    }
+  }
+
   const session = await auth();
 
   if (session?.user?.id) {

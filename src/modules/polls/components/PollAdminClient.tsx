@@ -34,6 +34,8 @@ import type {
 } from "@/contracts";
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/modules/templates/schema";
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
+import { Code2 } from "lucide-react";
+import { EmbedGenerator } from "@/modules/embed/components/EmbedGenerator";
 import { ShareSheet } from "@/modules/share/components/ShareSheet";
 import { QuizLeaderboard } from "@/modules/rounds/components/QuizLeaderboard";
 import type { LeaderboardEntry, RoundItem } from "@/modules/rounds/schema";
@@ -41,7 +43,7 @@ import { FreeTextWall } from "@/modules/votes/components/FreeTextWall";
 import { ResultsBars } from "@/modules/votes/components/ResultsBars";
 import { WordCloudView } from "@/modules/votes/components/WordCloudView";
 
-type AdminTab = "overview" | "edit" | "insights" | "responses" | "export" | "danger" | "activity";
+type AdminTab = "overview" | "edit" | "insights" | "responses" | "embed" | "export" | "danger" | "activity";
 
 interface StoredAdminInfo {
   code: string;
@@ -58,6 +60,9 @@ export interface PollAdminInitialProps {
   maxSelections: number;
   roundsMode?: boolean;
   quizMode?: boolean;
+  embedEnabled?: boolean;
+  allowedOrigins?: string[];
+  hideBranding?: boolean;
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
@@ -778,6 +783,7 @@ export function PollAdminClient(props: PollAdminInitialProps) {
     { id: "edit", label: "Edit", icon: <Edit3 className="h-3.5 w-3.5" aria-hidden="true" /> },
     { id: "insights", label: "Insights", icon: <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" /> },
     { id: "responses", label: "Responses", icon: <Copy className="h-3.5 w-3.5" aria-hidden="true" /> },
+    { id: "embed", label: "Embed", icon: <Code2 className="h-3.5 w-3.5" aria-hidden="true" /> },
     { id: "export", label: "Export", icon: <Download className="h-3.5 w-3.5" aria-hidden="true" /> },
     { id: "activity", label: "Activity", icon: <Activity className="h-3.5 w-3.5" aria-hidden="true" /> },
     { id: "danger", label: "Danger zone", icon: <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> },
@@ -1517,6 +1523,18 @@ export function PollAdminClient(props: PollAdminInitialProps) {
             </p>
           )}
         </section>
+      )}
+
+      {/* TAB: Embed */}
+      {activeTab === "embed" && (
+        <EmbedGenerator
+          code={props.code}
+          initialEmbedEnabled={Boolean(props.embedEnabled)}
+          initialAllowedOrigins={props.allowedOrigins ?? []}
+          initialHideBranding={Boolean(props.hideBranding)}
+          isSessionOwner={props.isSessionOwner}
+          adminHeaders={adminHeaders}
+        />
       )}
 
       {/* TAB 5: Export */}
