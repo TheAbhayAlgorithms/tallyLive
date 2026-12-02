@@ -61,7 +61,7 @@ test.describe("Feature 16 — Embeddable widget", () => {
 
     await frame.getByRole("radio", { name: "Next.js" }).check();
     await frame.getByRole("button", { name: "Vote", exact: true }).click();
-    await expect(frame.getByText("100%")).toBeVisible();
+    await expect(frame.getByText("(100%)")).toBeVisible();
 
     const events = await page.evaluate(
       () => (window as unknown as { __events: Array<{ type: string }> }).__events,
