@@ -292,13 +292,14 @@ function validateInputAgainstPoll(
       : [];
 
   if (poll.type === "WORDCLOUD") {
-    if (rawEntries.length === 0 || rawEntries.length > poll.maxEntries) {
+    const maxEntries = poll.maxEntries ?? 3;
+    if (rawEntries.length === 0 || rawEntries.length > maxEntries) {
       throw validation(
-        `Submit between 1 and ${poll.maxEntries} word-cloud entries`,
+        `Submit between 1 and ${maxEntries} word-cloud entries`,
         [
           {
             path: "texts",
-            message: `Submit between 1 and ${poll.maxEntries} entries`,
+            message: `Submit between 1 and ${maxEntries} entries`,
             code: "too_big",
           },
         ],

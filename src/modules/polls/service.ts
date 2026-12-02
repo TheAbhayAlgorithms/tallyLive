@@ -300,21 +300,6 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
         })
         .catch(() => {});
 
-      if (input.answersLocked !== undefined && input.answersLocked !== existing.answersLocked) {
-        await getRealtimeAdapter()
-          .publish(`results:${updated.id}`, {
-            id: `${Date.now()}`,
-            type: "moderation",
-            ts: new Date().toISOString(),
-            payload: {
-              pollId: updated.id,
-              action: updated.answersLocked ? "lock_answers" : "unlock_answers",
-              answersLocked: updated.answersLocked,
-            },
-          })
-          .catch(() => {});
-      }
-
       return mapPollToAdmin(updated, deps.appUrl, now);
     },
 
