@@ -12,11 +12,20 @@ import {
   type PollAdmin,
 } from "@/contracts";
 import { db } from "@/lib/db";
-import { conflict, forbidden, gone, notFound, unauthorized, validation } from "@/lib/errors";
+import {
+  AppError,
+  conflict,
+  forbidden,
+  gone,
+  notFound,
+  unauthorized,
+  validation,
+} from "@/lib/errors";
 import { decodeCursor, encodeCursor, type Viewer } from "@/lib/http";
 import { generatePollCode } from "@/lib/ids/code";
 import { getRealtimeAdapter } from "@/lib/realtime";
 import { redis } from "@/lib/redis";
+import { checkText } from "@/modules/moderation/filter";
 import { isOwnerOrAdmin } from "@/modules/votes/service";
 import { assertValidTransition, effectiveStatus } from "./lifecycle";
 import { getOptionColor } from "./palette";
@@ -77,6 +86,15 @@ function mapPollToAdmin(
     description: record.description,
     type: record.type,
     maxSelections: record.maxSelections,
+    ...("maxEntries" in record && typeof record.maxEntries === "number"
+      ? { maxEntries: record.maxEntries }
+      : {}),
+    ...("allowUpvotes" in record && typeof record.allowUpvotes === "boolean"
+      ? { allowUpvotes: record.allowUpvotes }
+      : {}),
+    ...("answersLocked" in record && typeof record.answersLocked === "boolean"
+      ? { answersLocked: record.answersLocked }
+      : {}),
     status: effectiveStatus(record, now),
     options: record.options.map((o) => ({
       id: o.id,
@@ -131,6 +149,41 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
     ): Promise<CreatePollResult> {
       const input: CreatePollInput = CreatePollInputSchema.parse(rawInput);
 
+      // Content moderation check on question, description, and options (never echo matched term)
+      const modFieldErrors: Array<{ path: string; message: string; code: string }> = [];
+      if (!checkText(input.question, { blockedTerms: input.blockedTerms }).ok) {
+        modFieldErrors.push({
+          path: "question",
+          message: "Question contains disallowed content",
+          code: "CONTENT_REJECTED",
+        });
+      }
+      if (input.description && !checkText(input.description, { blockedTerms: input.blockedTerms }).ok) {
+        modFieldErrors.push({
+          path: "description",
+          message: "Description contains disallowed content",
+          code: "CONTENT_REJECTED",
+        });
+      }
+      input.options.forEach((opt, idx) => {
+        if (!checkText(opt.label, { blockedTerms: input.blockedTerms }).ok) {
+          modFieldErrors.push({
+            path: `options.${idx}.label`,
+            message: "Option contains disallowed content",
+            code: "CONTENT_REJECTED",
+          });
+        }
+      });
+      if (modFieldErrors.length > 0) {
+        throw new AppError({
+          code: "CONTENT_REJECTED",
+          status: 422,
+          title: "Content Rejected",
+          detail: "One or more fields contain disallowed content",
+          fieldErrors: modFieldErrors,
+        });
+      }
+
       const ownerId = viewer.kind === "user" ? viewer.userId : null;
       if (ownerId) {
         const openCount = await deps.countOpenPollsByOwner(ownerId);
@@ -165,6 +218,9 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
             description: input.description ?? null,
             type: input.type,
             maxSelections: input.type === "MULTIPLE" ? input.maxSelections : 1,
+            maxEntries: input.type === "WORDCLOUD" ? input.maxEntries : 3,
+            allowUpvotes: input.type === "FREETEXT" ? input.allowUpvotes : false,
+            blockedTerms: input.blockedTerms,
             status,
             resultsVisibility: input.resultsVisibility,
             requireLogin: input.requireLogin,
@@ -244,6 +300,21 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
         })
         .catch(() => {});
 
+      if (input.answersLocked !== undefined && input.answersLocked !== existing.answersLocked) {
+        await getRealtimeAdapter()
+          .publish(`results:${updated.id}`, {
+            id: `${Date.now()}`,
+            type: "moderation",
+            ts: new Date().toISOString(),
+            payload: {
+              pollId: updated.id,
+              action: updated.answersLocked ? "lock_answers" : "unlock_answers",
+              answersLocked: updated.answersLocked,
+            },
+          })
+          .catch(() => {});
+      }
+
       return mapPollToAdmin(updated, deps.appUrl, now);
     },
 
@@ -314,6 +385,21 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
         })
         .catch(() => {});
 
+      if (input.answersLocked !== undefined && input.answersLocked !== existing.answersLocked) {
+        await getRealtimeAdapter()
+          .publish(`results:${updated.id}`, {
+            id: `${Date.now()}`,
+            type: "moderation",
+            ts: new Date().toISOString(),
+            payload: {
+              pollId: updated.id,
+              action: updated.answersLocked ? "lock_answers" : "unlock_answers",
+              answersLocked: updated.answersLocked,
+            },
+          })
+          .catch(() => {});
+      }
+
       return mapPollToAdmin(updated, deps.appUrl, now);
     },
 
@@ -357,6 +443,14 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
             ...(input.maxSelections !== undefined
               ? { maxSelections: input.maxSelections }
               : {}),
+            ...(input.maxEntries !== undefined ? { maxEntries: input.maxEntries } : {}),
+            ...(input.allowUpvotes !== undefined ? { allowUpvotes: input.allowUpvotes } : {}),
+            ...(input.answersLocked !== undefined
+              ? { answersLocked: input.answersLocked }
+              : {}),
+            ...(input.blockedTerms !== undefined
+              ? { blockedTerms: input.blockedTerms }
+              : {}),
             ...(input.options !== undefined && existing.totalVotes === 0
               ? {
                   options: {
@@ -385,6 +479,21 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
 
         return poll;
       });
+
+      if (input.answersLocked !== undefined && input.answersLocked !== existing.answersLocked) {
+        await getRealtimeAdapter()
+          .publish(`results:${updated.id}`, {
+            id: `${Date.now()}`,
+            type: "moderation",
+            ts: new Date().toISOString(),
+            payload: {
+              pollId: updated.id,
+              action: updated.answersLocked ? "lock_answers" : "unlock_answers",
+              answersLocked: updated.answersLocked,
+            },
+          })
+          .catch(() => {});
+      }
 
       return mapPollToAdmin(updated, deps.appUrl, now);
     },
