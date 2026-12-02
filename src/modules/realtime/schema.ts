@@ -40,8 +40,13 @@ export const RoundEventSchema = BaseSseEventSchema.extend({
   type: z.literal("round"),
   payload: z.object({
     pollId: PollIdSchema,
+    roundId: z.string().optional(),
     roundIndex: z.number().int().nonnegative(),
     status: z.enum(["PENDING", "ACTIVE", "REVEALED", "CLOSED"]),
+    startsAt: z.string().datetime({ offset: true }).optional(),
+    endsAt: z.string().datetime({ offset: true }).optional(),
+    serverNow: z.string().datetime({ offset: true }).optional(),
+    answeredCount: z.number().int().nonnegative().optional(),
   }),
 });
 
