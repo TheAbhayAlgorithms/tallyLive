@@ -186,7 +186,7 @@ describe("Module 4 API plumbing integration", () => {
       body: reportBody,
     });
     const stubRes = await createReport(stubReq, { params: Promise.resolve({ id: "7Kp9mQx" }) });
-    expect(stubRes.status).toBe(501);
+    expect(stubRes.status).toBe(404);
     expect(stubRes.headers.get("X-Request-Id")).toBeTruthy();
   });
 });
