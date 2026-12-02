@@ -10,6 +10,7 @@ import {
   validation,
 } from "@/lib/errors";
 import { withHandler } from "@/lib/http";
+import { logger } from "@/lib/logger";
 
 describe("errors helpers", () => {
   it("constructs AppError instances with expected status and codes", () => {
@@ -99,8 +100,6 @@ describe("withHandler", () => {
     const body = (await res.json()) as { code: string };
     expect(body.code).toBe("RATE_LIMITED");
   });
-
-import { logger } from "@/lib/logger";
 
   it("logs unknown errors and returns 500 problem+json", async () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation((() => {}) as never);
