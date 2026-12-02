@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as authMod from "@/lib/auth";
@@ -310,9 +311,15 @@ describe("Feature 20 — Creator dashboard and poll admin API", () => {
       expect(streamRes.headers.get("Content-Type")).toContain("text/event-stream");
       const reader = streamRes.body?.getReader();
       expect(reader).toBeDefined();
-      const firstChunk = await reader?.read();
-      const text = new TextDecoder().decode(firstChunk?.value);
-      expect(text).toContain("event: connected");
+      const decoder = new TextDecoder();
+      let combined = "";
+      for (let i = 0; i < 4; i++) {
+        const chunk = await reader?.read();
+        if (!chunk || chunk.done) break;
+        combined += decoder.decode(chunk.value, { stream: true });
+        if (combined.includes("event: connected")) break;
+      }
+      expect(combined).toContain("event: connected");
     } finally {
       controller.abort();
       authSpy.mockRestore();

@@ -58,8 +58,8 @@ export type IsoDate = z.infer<typeof IsoDateSchema>;
 
 export const CursorSchema = z
   .string()
-  .regex(/^[A-Za-z0-9_-]{1,256}$/, "Invalid pagination cursor")
-  .openapi({ description: "Opaque base64url cursor" });
+  .regex(/^[A-Za-z0-9_.-]{1,256}$/, "Invalid pagination cursor")
+  .openapi({ description: "Opaque signed base64url cursor" });
 
 export type Cursor = z.infer<typeof CursorSchema>;
 
