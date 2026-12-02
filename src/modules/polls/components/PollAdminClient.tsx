@@ -189,69 +189,77 @@ export function PollAdminClient(props: PollAdminInitialProps) {
       return;
     }
 
-    let resolvedInfo: StoredAdminInfo | null = null;
-    try {
-      const hash = window.location.hash;
-      if (hash.startsWith("#key=") && hash.length > 5) {
-        const key = hash.slice(5);
-        resolvedInfo = {
-          code: props.code,
-          adminKey: key,
-          adminUrl: `${window.location.origin}/p/${props.code}/admin#key=${key}`,
-        };
-      } else {
-        const raw = window.localStorage.getItem(`pollpulse:created:${props.code}`);
-        if (raw) {
-          const parsed = JSON.parse(raw) as StoredAdminInfo;
-          if (parsed.adminKey) {
-            resolvedInfo = parsed;
+    let cancelled = false;
+
+    const evaluateAdminKey = () => {
+      let resolvedInfo: StoredAdminInfo | null = null;
+      try {
+        const hash = window.location.hash;
+        if (hash.startsWith("#key=") && hash.length > 5) {
+          const key = hash.slice(5);
+          resolvedInfo = {
+            code: props.code,
+            adminKey: key,
+            adminUrl: `${window.location.origin}/p/${props.code}/admin#key=${key}`,
+          };
+        } else {
+          const raw = window.localStorage.getItem(`pollpulse:created:${props.code}`);
+          if (raw) {
+            const parsed = JSON.parse(raw) as StoredAdminInfo;
+            if (parsed.adminKey) {
+              resolvedInfo = parsed;
+            }
           }
         }
+      } catch {
+        // Ignore storage access failures
       }
-    } catch {
-      // Ignore storage access failures
-    }
 
-    if (!resolvedInfo?.adminKey) {
-      setAuthStatus("denied");
-      return;
-    }
-
-    setAdminInfo(resolvedInfo);
-    // Optimistically mark authorized while confirming key validity against /audit
-    setAuthStatus("authorized");
-
-    let cancelled = false;
-    void (async () => {
-      const res = await fetch(`/api/v1/polls/${props.code}/audit`, {
-        headers: { "X-Admin-Key": resolvedInfo.adminKey ?? "" },
-        cache: "no-store",
-      });
-      if (cancelled) return;
-      if (res.status === 401 || res.status === 403) {
+      if (!resolvedInfo?.adminKey) {
         setAuthStatus("denied");
         return;
       }
-      if (res.ok) {
-        const json = (await res.json()) as { data: AuditLogEntry[] };
-        setAuditLogs(json.data);
-      }
 
-      // Also fetch owner-scoped snapshot when poll resultsVisibility hides public snapshot
-      const resultsRes = await fetch(`/api/v1/polls/${props.code}/results`, {
-        headers: { "X-Admin-Key": resolvedInfo.adminKey ?? "" },
-        cache: "no-store",
-      });
-      if (!cancelled && resultsRes.ok) {
-        const snapJson = (await resultsRes.json()) as { data: ResultsSnapshot };
-        setOwnerSnapshot(snapJson.data);
-        setTotalVotes(snapJson.data.totalVotes);
-        setStatus(snapJson.data.status);
-      }
-    })();
+      const verifiedKey = resolvedInfo.adminKey;
+      setAdminInfo(resolvedInfo);
+      // Optimistically mark authorized while confirming key validity against /audit
+      setAuthStatus("authorized");
+
+      void (async () => {
+        const res = await fetch(`/api/v1/polls/${props.code}/audit`, {
+          headers: { "X-Admin-Key": verifiedKey },
+          cache: "no-store",
+        });
+        if (cancelled) return;
+        if (res.status === 401 || res.status === 403) {
+          setAuthStatus("denied");
+          return;
+        }
+        if (res.ok) {
+          const json = (await res.json()) as { data: AuditLogEntry[] };
+          setAuditLogs(json.data);
+        }
+
+        // Also fetch owner-scoped snapshot when poll resultsVisibility hides public snapshot
+        const resultsRes = await fetch(`/api/v1/polls/${props.code}/results`, {
+          headers: { "X-Admin-Key": verifiedKey },
+          cache: "no-store",
+        });
+        if (!cancelled && resultsRes.ok) {
+          const snapJson = (await resultsRes.json()) as { data: ResultsSnapshot };
+          setOwnerSnapshot(snapJson.data);
+          setTotalVotes(snapJson.data.totalVotes);
+          setStatus(snapJson.data.status);
+        }
+      })();
+    };
+
+    evaluateAdminKey();
+    window.addEventListener("hashchange", evaluateAdminKey);
 
     return () => {
       cancelled = true;
+      window.removeEventListener("hashchange", evaluateAdminKey);
     };
   }, [props.code, props.isSessionOwner, props.ownerId]);
 
