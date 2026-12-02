@@ -208,8 +208,8 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
         if (event.type === "results") {
           // Re-evaluate AFTER_VOTE if viewer just voted without reconnecting
           if (!canSee && poll.resultsVisibility === "AFTER_VOTE") {
-            const vote = await db.vote.findUnique({
-              where: { pollId_voterId: { pollId: poll.id, voterId: storedVoterId } },
+            const vote = await db.vote.findFirst({
+              where: { pollId: poll.id, voterId: storedVoterId },
               select: { id: true },
             });
             if (vote) {

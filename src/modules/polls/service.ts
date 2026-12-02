@@ -95,6 +95,18 @@ function mapPollToAdmin(
     ...("answersLocked" in record && typeof record.answersLocked === "boolean"
       ? { answersLocked: record.answersLocked }
       : {}),
+    ...("roundsMode" in record && typeof record.roundsMode === "boolean"
+      ? { roundsMode: record.roundsMode }
+      : {}),
+    ...("quizMode" in record && typeof record.quizMode === "boolean"
+      ? { quizMode: record.quizMode }
+      : {}),
+    ...("roundDurationSec" in record && typeof record.roundDurationSec === "number"
+      ? { roundDurationSec: record.roundDurationSec }
+      : {}),
+    ...("revealDelaySec" in record && typeof record.revealDelaySec === "number"
+      ? { revealDelaySec: record.revealDelaySec }
+      : {}),
     status: effectiveStatus(record, now),
     options: record.options.map((o) => ({
       id: o.id,
@@ -204,6 +216,7 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
         label: opt.label,
         position: idx,
         color: opt.color ?? getOptionColor(idx),
+        isCorrect: Boolean(opt.isCorrect),
       }));
 
       let created: PollWithOptions | null = null;
@@ -221,6 +234,10 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
             maxEntries: input.type === "WORDCLOUD" ? input.maxEntries : 3,
             allowUpvotes: input.type === "FREETEXT" ? input.allowUpvotes : false,
             blockedTerms: input.blockedTerms,
+            roundsMode: input.roundsMode || input.quizMode,
+            quizMode: input.quizMode,
+            roundDurationSec: input.roundDurationSec,
+            revealDelaySec: input.revealDelaySec,
             status,
             resultsVisibility: input.resultsVisibility,
             requireLogin: input.requireLogin,

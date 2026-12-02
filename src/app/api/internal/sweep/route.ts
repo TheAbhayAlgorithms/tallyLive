@@ -4,6 +4,7 @@ import { env } from "@/config/env";
 import { unauthorized } from "@/lib/errors";
 import { withHandler } from "@/lib/http";
 import { sweepExpiredPolls } from "@/modules/polls/service";
+import { processDueRoundTransitions } from "@/modules/rounds/service";
 
 function verifySweepSecret(req: NextRequest): void {
   const expected = process.env.CRON_SECRET ?? env.AUTH_SECRET;
@@ -21,12 +22,20 @@ function verifySweepSecret(req: NextRequest): void {
 
 export const POST = withHandler(async (req) => {
   verifySweepSecret(req);
-  const result = await sweepExpiredPolls(new Date());
-  return { data: result };
+  const now = new Date();
+  const [result, roundsTransitioned] = await Promise.all([
+    sweepExpiredPolls(now),
+    processDueRoundTransitions(now),
+  ]);
+  return { data: { ...result, roundsTransitioned } };
 });
 
 export const GET = withHandler(async (req) => {
   verifySweepSecret(req);
-  const result = await sweepExpiredPolls(new Date());
-  return { data: result };
+  const now = new Date();
+  const [result, roundsTransitioned] = await Promise.all([
+    sweepExpiredPolls(now),
+    processDueRoundTransitions(now),
+  ]);
+  return { data: { ...result, roundsTransitioned } };
 });
