@@ -40,10 +40,10 @@ export interface PollWithOptions {
   description: string | null;
   type: PollType;
   maxSelections: number;
-  maxEntries: number;
-  allowUpvotes: boolean;
-  answersLocked: boolean;
-  blockedTerms: string[];
+  maxEntries?: number;
+  allowUpvotes?: boolean;
+  answersLocked?: boolean;
+  blockedTerms?: string[];
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;

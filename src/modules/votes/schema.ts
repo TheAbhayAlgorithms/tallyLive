@@ -79,14 +79,21 @@ const RankedVoteInputSchema = z.object({
     .refine((ids) => new Set(ids).size === ids.length, "Duplicate options in ranking are not allowed"),
 });
 
-const TextVoteInputSchema = z
-  .object({
-    kind: z.literal("text"),
-    text: cleanText(1, 280).optional(),
-    texts: z.array(cleanText(1, 280)).min(1).max(5).optional(),
-  })
+const TextVoteInputSchema = z.object({
+  kind: z.literal("text"),
+  text: cleanText(1, 280).optional(),
+  texts: z.array(cleanText(1, 280)).min(1).max(5).optional(),
+});
+
+export const CastVoteInputSchema = z
+  .discriminatedUnion("kind", [
+    SingleVoteInputSchema,
+    MultipleVoteInputSchema,
+    RankedVoteInputSchema,
+    TextVoteInputSchema,
+  ])
   .superRefine((data, ctx) => {
-    if (!data.text && (!data.texts || data.texts.length === 0)) {
+    if (data.kind === "text" && !data.text && (!data.texts || data.texts.length === 0)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["text"],
@@ -94,13 +101,6 @@ const TextVoteInputSchema = z
       });
     }
   });
-
-export const CastVoteInputSchema = z.discriminatedUnion("kind", [
-  SingleVoteInputSchema,
-  MultipleVoteInputSchema,
-  RankedVoteInputSchema,
-  TextVoteInputSchema,
-]);
 
 export type CastVoteInput = z.infer<typeof CastVoteInputSchema>;
 
