@@ -429,6 +429,12 @@ export function PollVoteView({
                     className="h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                   />
                 </div>
+              ) : poll.type === "RANKED" ? (
+                <RankedBallotList
+                  options={poll.options}
+                  ranking={selectedIds}
+                  onChange={setSelectedIds}
+                />
               ) : (
                 <div
                   role={poll.type === "SINGLE" ? "radiogroup" : "group"}
@@ -436,21 +442,28 @@ export function PollVoteView({
                   className="space-y-2.5"
                 >
                   {poll.type === "MULTIPLE" && (
-                    <p className="text-xs font-medium text-slate-600">
-                      {selectedIds.length} selected
+                    <p className="text-xs font-medium text-slate-600 tabular-nums">
+                      {selectedIds.length} of {maxSelections} selected
                     </p>
                   )}
 
                   {poll.options.map((option, idx) => {
                     const checked = selectedIds.includes(option.id);
+                    const disabledMax =
+                      poll.type === "MULTIPLE" &&
+                      !checked &&
+                      selectedIds.length >= maxSelections &&
+                      maxSelections > 1;
                     const letter = String.fromCharCode(65 + idx);
                     return (
                       <label
                         key={option.id}
-                        className={`flex min-h-[56px] cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-base font-medium transition-colors focus-within:ring-2 focus-within:ring-indigo-600 ${
+                        className={`flex min-h-[56px] items-center gap-3 rounded-xl border px-4 py-3 text-base font-medium transition-colors focus-within:ring-2 focus-within:ring-indigo-600 ${
                           checked
-                            ? "border-indigo-700 bg-indigo-50 text-indigo-950"
-                            : "border-slate-300 bg-white text-slate-900 hover:bg-slate-50"
+                            ? "cursor-pointer border-indigo-700 bg-indigo-50 text-indigo-950"
+                            : disabledMax
+                              ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400"
+                              : "cursor-pointer border-slate-300 bg-white text-slate-900 hover:bg-slate-50"
                         }`}
                       >
                         <input
@@ -458,6 +471,7 @@ export function PollVoteView({
                           name="vote-option"
                           value={option.id}
                           checked={checked}
+                          disabled={disabledMax}
                           onChange={() => toggleOption(option.id)}
                           className="h-4 w-4 border-slate-400 text-indigo-700 focus:ring-indigo-600"
                         />
