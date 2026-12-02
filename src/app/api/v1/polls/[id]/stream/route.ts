@@ -1,8 +1,9 @@
 import crypto from "crypto";
+import { RATE_LIMIT_POLICIES } from "@/config/limits";
 import type { SseEvent } from "@/contracts";
 import { db } from "@/lib/db";
 import { rateLimited } from "@/lib/errors";
-import { withHandler } from "@/lib/http";
+import { checkRateLimit, getClientIp, hashIpAddress, withHandler } from "@/lib/http";
 import { getRealtimeAdapter } from "@/lib/realtime";
 import { canSeeResults } from "@/modules/polls/visibility";
 import { resolveStoredVoterId, voteService } from "@/modules/votes/service";
@@ -37,6 +38,18 @@ function getStreamTracker() {
 
 export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
   const { id } = await params;
+  const ipHash = hashIpAddress(getClientIp(req));
+  const sseIpRl = await checkRateLimit({
+    key: `sse:ip:${ipHash}`,
+    limit: RATE_LIMIT_POLICIES.sseConnectPerIp.limit,
+    windowSeconds: RATE_LIMIT_POLICIES.sseConnectPerIp.windowSec,
+    failMode: "open",
+  });
+  ctx.rateLimit = sseIpRl;
+  if (!sseIpRl.allowed) {
+    throw rateLimited(sseIpRl.retryAfterSeconds, "Too many stream connection attempts");
+  }
+
   const voterKey = ctx.viewer.kind === "user" ? ctx.viewer.userId : ctx.viewer.voterId;
   const tracker = getStreamTracker();
 

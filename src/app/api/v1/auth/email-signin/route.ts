@@ -2,9 +2,17 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { env } from "@/config/env";
+import { RATE_LIMIT_POLICIES } from "@/config/limits";
 import { cleanText } from "@/contracts";
 import { db } from "@/lib/db";
-import { parseBody, withHandler } from "@/lib/http";
+import { rateLimited } from "@/lib/errors";
+import {
+  checkRateLimit,
+  getClientIp,
+  hashIpAddress,
+  parseBody,
+  withHandler,
+} from "@/lib/http";
 
 const EmailSignInSchema = z.object({
   email: z.string().trim().email().max(255),
@@ -12,6 +20,18 @@ const EmailSignInSchema = z.object({
 });
 
 export const POST = withHandler(async (req, { ctx }) => {
+  const ipHash = hashIpAddress(getClientIp(req));
+  const rl = await checkRateLimit({
+    key: `auth:ip:${ipHash}`,
+    limit: RATE_LIMIT_POLICIES.authPerIp.limit,
+    windowSeconds: RATE_LIMIT_POLICIES.authPerIp.windowSec,
+    failMode: "open",
+  });
+  ctx.rateLimit = rl;
+  if (!rl.allowed) {
+    throw rateLimited(rl.retryAfterSeconds);
+  }
+
   const body = await parseBody(req, EmailSignInSchema);
   const email = body.email.toLowerCase();
 

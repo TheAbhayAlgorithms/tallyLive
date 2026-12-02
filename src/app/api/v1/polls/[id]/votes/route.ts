@@ -1,9 +1,12 @@
+import { RATE_LIMIT_POLICIES } from "@/config/limits";
 import { CastVoteInputSchema } from "@/contracts";
+import { checkBotUserAgentHeuristics, recordVoteBurstTelemetry } from "@/lib/abuse";
 import { badRequest, rateLimited } from "@/lib/errors";
 import {
   checkRateLimit,
   extractIdempotencyKey,
   getClientIp,
+  hashIpAddress,
   ok,
   readRawJsonBody,
   runWithIdempotency,
@@ -14,13 +17,16 @@ import { voteService } from "@/modules/votes/service";
 export const POST = withHandler<{ id: string }>(async (req, { params, ctx }) => {
   const receivedAt = new Date();
   const { id } = await params;
+  checkBotUserAgentHeuristics(req, ctx.requestId);
   const ip = getClientIp(req);
+  const ipHash = hashIpAddress(ip);
   const voterKey = ctx.viewer.kind === "user" ? ctx.viewer.userId : ctx.viewer.voterId;
 
   const voterRl = await checkRateLimit({
     key: `vote:voter:${id}:${voterKey}`,
-    limit: 30,
-    windowSeconds: 60,
+    limit: RATE_LIMIT_POLICIES.votePerVoter.limit,
+    windowSeconds: RATE_LIMIT_POLICIES.votePerVoter.windowSec,
+    failMode: "open",
   });
   ctx.rateLimit = voterRl;
   if (!voterRl.allowed) {
@@ -28,14 +34,17 @@ export const POST = withHandler<{ id: string }>(async (req, { params, ctx }) => 
   }
 
   const ipRl = await checkRateLimit({
-    key: `vote:ip:${id}:${ip}`,
-    limit: 300,
-    windowSeconds: 60,
+    key: `vote:ip:${id}:${ipHash}`,
+    limit: RATE_LIMIT_POLICIES.votePerIp.limit,
+    windowSeconds: RATE_LIMIT_POLICIES.votePerIp.windowSec,
+    failMode: "open",
   });
   if (!ipRl.allowed) {
     ctx.rateLimit = ipRl;
     throw rateLimited(ipRl.retryAfterSeconds);
   }
+
+  await recordVoteBurstTelemetry(id, ipHash, ctx.requestId);
 
   const idempotencyKey = extractIdempotencyKey(req);
   const rawBody = await readRawJsonBody(req);

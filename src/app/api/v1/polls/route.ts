@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { env } from "@/config/env";
+import { RATE_LIMIT_POLICIES } from "@/config/limits";
 import {
   CreatePollInputSchema,
   CursorSchema,
@@ -6,11 +8,17 @@ import {
   DashboardStatusFilterSchema,
   LimitSchema,
 } from "@/contracts";
+import {
+  checkBotUserAgentHeuristics,
+  checkHoneypotAndSubmitTiming,
+  verifyTurnstileIfEnabled,
+} from "@/lib/abuse";
 import { badRequest, rateLimited, unauthorized } from "@/lib/errors";
 import {
   checkRateLimit,
   extractIdempotencyKey,
   getClientIp,
+  hashIpAddress,
   ok,
   parseQuery,
   readRawJsonBody,
@@ -56,15 +64,22 @@ export const GET = withHandler(async (req, { ctx }) => {
 });
 
 export const POST = withHandler(async (req, { ctx }) => {
+  checkBotUserAgentHeuristics(req, ctx.requestId);
   const ip = getClientIp(req);
-  const viewerKey =
-    ctx.viewer.kind === "user"
-      ? `create-poll:user:${ctx.viewer.userId}`
-      : `create-poll:anon:${ip}:${ctx.viewer.voterId}`;
+  const ipHash = hashIpAddress(ip);
+  const isUser = ctx.viewer.kind === "user";
+  const policy = isUser
+    ? RATE_LIMIT_POLICIES.createPollAuthenticated
+    : RATE_LIMIT_POLICIES.createPollAnonymous;
+  const viewerKey = isUser
+    ? `create-poll:user:${ctx.viewer.userId}`
+    : `create-poll:anon:${ipHash}:${ctx.viewer.voterId}`;
+
   const rl = await checkRateLimit({
     key: viewerKey,
-    limit: ctx.viewer.kind === "user" ? 30 : 5,
-    windowSeconds: 3600,
+    limit: policy.limit,
+    windowSeconds: policy.windowSec,
+    failMode: env.NODE_ENV === "production" ? "closed" : "memory",
   });
   ctx.rateLimit = rl;
   if (!rl.allowed) {
@@ -79,6 +94,13 @@ export const POST = withHandler(async (req, { ctx }) => {
   } catch {
     throw badRequest("Request body must be valid JSON");
   }
+
+  checkHoneypotAndSubmitTiming(parsedJson, ctx.requestId);
+  if (!isUser && parsedJson && typeof parsedJson === "object") {
+    const token = (parsedJson as Record<string, unknown>).turnstileToken;
+    await verifyTurnstileIfEnabled({ token, ip, requestId: ctx.requestId });
+  }
+
   const input = CreatePollInputSchema.parse(parsedJson);
 
   const scope =
