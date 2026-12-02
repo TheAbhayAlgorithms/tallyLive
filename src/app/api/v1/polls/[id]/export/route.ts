@@ -1,10 +1,13 @@
+import { NextResponse } from "next/server";
 import { z } from "zod";
 import { RATE_LIMIT_POLICIES } from "@/config/limits";
-import { forbidden, notImplemented, rateLimited } from "@/lib/errors";
+import { forbidden, rateLimited } from "@/lib/errors";
 import { checkRateLimit, getClientIp, hashIpAddress, parseQuery, withHandler } from "@/lib/http";
+import { buildPollExportResponsePayload } from "@/modules/export/service";
 
 const ExportQuerySchema = z.object({
   format: z.enum(["csv", "json", "xlsx"]).default("csv"),
+  scope: z.enum(["summary", "raw"]).default("raw"),
 });
 
 export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
@@ -24,6 +27,33 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
   if (!rl.allowed) {
     throw rateLimited(rl.retryAfterSeconds);
   }
-  parseQuery(req.url, ExportQuerySchema);
-  throw notImplemented("GET /api/v1/polls/{id}/export will be implemented in Feature 17");
+
+  const { format, scope } = parseQuery(req.url, ExportQuerySchema);
+  const payload = await buildPollExportResponsePayload({
+    idOrCode: id,
+    format,
+    scope,
+    viewer: ctx.viewer,
+    adminKey: ctx.adminKey,
+  });
+
+  const headers: Record<string, string> = {
+    "Content-Type": payload.contentType,
+    "Content-Disposition": `attachment; filename="${payload.filename}"`,
+    "Cache-Control": "private, no-store",
+    "X-Results-Scope": "owner",
+    "X-Request-Id": ctx.requestId,
+  };
+
+  if (payload.body instanceof ReadableStream) {
+    return new NextResponse(payload.body, {
+      status: 200,
+      headers,
+    });
+  }
+
+  return new NextResponse(Buffer.from(payload.body), {
+    status: 200,
+    headers,
+  });
 });

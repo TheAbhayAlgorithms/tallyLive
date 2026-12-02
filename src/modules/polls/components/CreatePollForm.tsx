@@ -20,7 +20,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, GripVertical, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, GripVertical, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import { useFieldArray, useForm } from "react-hook-form";
 import type { z } from "zod";
 import { useCooldown } from "@/hooks/useCooldown";
@@ -44,8 +44,19 @@ interface TemplateItem {
     question?: string;
     type?: PollType;
     options?: string[];
+    maxSelections?: number;
   };
 }
+
+const TEMPLATE_CATEGORIES = [
+  "All",
+  "Meetings",
+  "Team",
+  "Education",
+  "Events",
+  "Product",
+  "Fun",
+] as const;
 
 const DRAFT_STORAGE_KEY = "pollpulse:draft:v1";
 
@@ -149,6 +160,8 @@ export function CreatePollForm() {
   const [closeLocalValue, setCloseLocalValue] = React.useState("");
   const [serverError, setServerError] = React.useState<string | null>(null);
   const [savedDraft, setSavedDraft] = React.useState<CreatePollFormValues | null>(null);
+  const [templateCategory, setTemplateCategory] = React.useState<string>("All");
+  const [templateSearch, setTemplateSearch] = React.useState("");
   const [honeypot, setHoneypot] = React.useState("");
   const { secondsLeft: cooldownSec, startFromResponse, isCoolingDown } = useCooldown();
   const formStartedAtRef = React.useRef<number>(Date.now());
@@ -192,9 +205,13 @@ export function CreatePollForm() {
   const isTextPoll = pollType === "WORDCLOUD" || pollType === "FREETEXT";
 
   const templatesQuery = useQuery({
-    queryKey: ["public-templates"],
+    queryKey: ["public-templates", templateCategory, templateSearch],
     queryFn: async () => {
-      const res = await fetch("/api/v1/templates");
+      const params = new URLSearchParams();
+      if (templateCategory !== "All") params.set("category", templateCategory);
+      if (templateSearch.trim()) params.set("q", templateSearch.trim());
+      const qs = params.toString();
+      const res = await fetch(`/api/v1/templates${qs ? `?${qs}` : ""}`);
       if (!res.ok) return [] as TemplateItem[];
       const json = (await res.json()) as { data?: TemplateItem[] };
       return json.data ?? [];
@@ -268,7 +285,7 @@ export function CreatePollForm() {
       question: tpl.payload.question ?? tpl.title,
       type: nextType,
       options: nextOptions,
-      maxSelections: 1,
+      maxSelections: tpl.payload.maxSelections ?? 1,
       resultsVisibility: "ALWAYS",
       requireLogin: false,
       allowAnonymousName: false,
@@ -395,26 +412,102 @@ export function CreatePollForm() {
         </div>
       )}
 
-      {templatesQuery.data && templatesQuery.data.length > 0 && (
-        <section aria-label="Poll templates" className="space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-600">
-            <Sparkles className="h-3.5 w-3.5 text-indigo-700" aria-hidden="true" />
-            <span>Quick templates</span>
+      <section aria-label="Poll templates" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <Sparkles className="h-3.5 w-3.5 text-indigo-700 dark:text-indigo-400" aria-hidden="true" />
+            <span>Templates gallery</span>
           </div>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {templatesQuery.data.map((tpl) => (
+
+          <div className="relative w-full sm:w-56">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={templateSearch}
+              onChange={(e) => setTemplateSearch(e.target.value)}
+              placeholder="Search templates..."
+              aria-label="Search templates"
+              className="h-8 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Template categories">
+          {TEMPLATE_CATEGORIES.map((cat) => {
+            const active = templateCategory === cat;
+            return (
               <button
-                key={tpl.id}
+                key={cat}
                 type="button"
-                onClick={() => applyTemplate(tpl)}
-                className="shrink-0 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 hover:border-indigo-600 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 cursor-pointer"
+                aria-pressed={active}
+                onClick={() => setTemplateCategory(cat)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                  active
+                    ? "bg-indigo-700 text-white"
+                    : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                }`}
               >
-                {tpl.title}
+                {cat}
               </button>
-            ))}
+            );
+          })}
+        </div>
+
+        {templatesQuery.data && templatesQuery.data.length > 0 ? (
+          <div className="flex gap-3 overflow-x-auto pb-2">
+            {templatesQuery.data.map((tpl) => {
+              const opts = tpl.payload.options?.slice(0, 3) ?? [];
+              const tplType = tpl.payload.type ?? "SINGLE";
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => applyTemplate(tpl)}
+                  className="flex w-64 shrink-0 flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3.5 text-left shadow-xs transition hover:border-indigo-600 hover:bg-indigo-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 cursor-pointer dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-500"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-bold text-indigo-700 dark:text-indigo-400">
+                        {tpl.title}
+                      </span>
+                      <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        {POLL_TYPE_LABELS[tplType]}
+                      </span>
+                    </div>
+                    <p className="line-clamp-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {tpl.payload.question ?? tpl.title}
+                    </p>
+                  </div>
+
+                  {opts.length > 0 ? (
+                    <ul className="space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
+                      {opts.map((o, idx) => (
+                        <li
+                          key={idx}
+                          className="truncate text-[11px] text-slate-600 dark:text-slate-400"
+                        >
+                          • {o}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="border-t border-slate-100 pt-2 text-[11px] text-slate-500 dark:border-slate-800">
+                      Open response input
+                    </p>
+                  )}
+                </button>
+              );
+            })}
           </div>
-        </section>
-      )}
+        ) : (
+          !templatesQuery.isLoading && (
+            <p className="text-xs text-slate-500">No templates match this filter.</p>
+          )
+        )}
+      </section>
 
       <form
         onSubmit={handleSubmit(onSubmit)}

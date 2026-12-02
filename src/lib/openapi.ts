@@ -538,6 +538,65 @@ registerRoute({
   },
 });
 
+registerRoute({
+  method: "post",
+  path: "/api/v1/templates",
+  summary: "Save a custom poll template",
+  tags: ["Templates"],
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({
+            title: z.string(),
+            category: z.string(),
+            pollId: z.string().optional(),
+            isPublic: z.boolean().optional(),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Template created",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    422: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/me/templates",
+  summary: "List my saved templates",
+  tags: ["Templates"],
+  responses: {
+    200: {
+      description: "User templates",
+      content: { "application/json": { schema: z.object({ data: z.array(z.record(z.unknown())) }) } },
+    },
+    401: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "delete",
+  path: "/api/v1/templates/{id}",
+  summary: "Delete one of my saved templates",
+  tags: ["Templates"],
+  request: { params: IdOrCodeParamSchema },
+  responses: {
+    204: { description: "Deleted" },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({
