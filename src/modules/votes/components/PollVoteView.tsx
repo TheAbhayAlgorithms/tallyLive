@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Check, CheckCircle2, Clock, Eye, Lock, WifiOff } from "lucide-react";
 import type { CastVoteInput, CastVoteResult, PollPublic, ResultsSnapshot } from "@/contracts";
+import { useCooldown } from "@/hooks/useCooldown";
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
 import { ResultsBars } from "@/modules/votes/components/ResultsBars";
 
@@ -74,6 +75,7 @@ export function PollVoteView({
   const [queuedPayload, setQueuedPayload] = React.useState<CastVoteInput | null>(null);
   const [countdownText, setCountdownText] = React.useState<string | null>(null);
   const [helpOpen, setHelpOpen] = React.useState(false);
+  const { secondsLeft: cooldownSec, startFromResponse, isCoolingDown } = useCooldown();
 
   const idempotencyKeyRef = React.useRef<string>(
     typeof crypto !== "undefined" ? crypto.randomUUID() : `vote-${Date.now()}-000000`,
@@ -144,6 +146,14 @@ export function PollVoteView({
         });
 
         if (!res.ok) {
+          if (res.status === 429) {
+            const secs = startFromResponse(res);
+            setPoll(previousPoll);
+            setErrorMsg(`Too many votes right now — please try again in ${secs}s.`);
+            setSubmitting(false);
+            return;
+          }
+
           const problem = (await res.json().catch(() => null)) as {
             code?: string;
             detail?: string;
@@ -445,21 +455,27 @@ export function PollVoteView({
                 </div>
               )}
 
-              {errorMsg && (
+              {(errorMsg || isCoolingDown) && (
                 <div
                   role="alert"
                   className="rounded-lg border border-red-300 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-900"
                 >
-                  {errorMsg}
+                  {isCoolingDown
+                    ? `Too many requests — try again in ${cooldownSec}s.`
+                    : errorMsg}
                 </div>
               )}
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || isCoolingDown}
                 className="h-12 w-full rounded-xl bg-indigo-700 px-5 text-base font-semibold text-white shadow-xs transition-colors hover:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:opacity-50 cursor-pointer"
               >
-                {submitting ? "Submitting..." : "Vote"}
+                {isCoolingDown
+                  ? `Try again in ${cooldownSec}s`
+                  : submitting
+                    ? "Submitting..."
+                    : "Vote"}
               </button>
 
               {needsLogin && (
