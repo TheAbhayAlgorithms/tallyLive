@@ -49,7 +49,9 @@ test.describe("Feature 8 — Multiple-choice & Ranked-choice E2E", () => {
     const firstHandle = page.getByRole("button", { name: /Reorder Pho Kitchen, current rank 1/ });
     await firstHandle.focus();
     await page.keyboard.press("Space");
+    await expect(firstHandle).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByText(/was moved over droppable area/)).toBeVisible();
     await page.keyboard.press("Space");
 
     // Verify Taco Stand moved to Rank #1 via keyboard sort (or Move button check)

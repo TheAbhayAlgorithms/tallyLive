@@ -158,7 +158,8 @@ export function CreatePollForm() {
 
   const form = useForm<CreatePollFormValues, unknown, z.output<typeof CreatePollInputSchema>>({
     resolver: zodResolver(CreatePollInputSchema),
-    mode: "onBlur",
+    mode: "onSubmit",
+    reValidateMode: "onChange",
     defaultValues: {
       question: "",
       type: "SINGLE",
@@ -450,11 +451,13 @@ export function CreatePollForm() {
             {...register("question")}
             className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
           />
-          {errors.question && (
-            <p className="text-xs font-medium text-red-700" role="alert">
-              {errors.question.message}
-            </p>
-          )}
+          <div className="min-h-4">
+            {errors.question && (
+              <p className="text-xs font-medium text-red-700" role="alert">
+                {errors.question.message}
+              </p>
+            )}
+          </div>
         </div>
 
         <div className="space-y-2">
