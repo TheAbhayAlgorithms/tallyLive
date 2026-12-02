@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import { Check, CheckCircle2, Clock, Eye, Lock, WifiOff } from "lucide-react";
+import { Check, CheckCircle2, Clock, Download, Eye, Lock, Share2, WifiOff } from "lucide-react";
 import type { CastVoteInput, CastVoteResult, PollPublic, ResultsSnapshot } from "@/contracts";
 import { useCooldown } from "@/hooks/useCooldown";
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
@@ -90,6 +90,8 @@ export function PollVoteView({
   const [queuedPayload, setQueuedPayload] = React.useState<CastVoteInput | null>(null);
   const [countdownText, setCountdownText] = React.useState<string | null>(null);
   const [helpOpen, setHelpOpen] = React.useState(false);
+  const [cardRatio, setCardRatio] = React.useState<"16:9" | "1:1" | "9:16">("16:9");
+  const [cardShareCopied, setCardShareCopied] = React.useState(false);
   const { secondsLeft: cooldownSec, startFromResponse, isCoolingDown } = useCooldown();
 
   const idempotencyKeyRef = React.useRef<string>(
@@ -529,14 +531,77 @@ export function PollVoteView({
           )}
         </div>
 
-        <div>
+        <div className="space-y-4">
           {poll.viewer.canSeeResults && results ? (
-            <ResultsBars
-              snapshot={results}
-              pollType={poll.type}
-              viewerChoice={poll.viewer.votedOptionIds}
-              animate={true}
-            />
+            <>
+              <ResultsBars
+                snapshot={results}
+                pollType={poll.type}
+                viewerChoice={poll.viewer.votedOptionIds}
+                animate={true}
+              />
+
+              {isClosed && poll.resultsVisibility !== "CREATOR_ONLY" && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="result-card-ratio"
+                      className="text-xs font-semibold text-slate-600 dark:text-slate-400"
+                    >
+                      Result card
+                    </label>
+                    <select
+                      id="result-card-ratio"
+                      value={cardRatio}
+                      onChange={(e) => setCardRatio(e.target.value as "16:9" | "1:1" | "9:16")}
+                      className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    >
+                      <option value="16:9">16:9 Landscape</option>
+                      <option value="1:1">1:1 Square</option>
+                      <option value="9:16">9:16 Story</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={`/api/v1/polls/${poll.code}/card?format=png&ratio=${encodeURIComponent(cardRatio)}`}
+                      download={`poll-${poll.code}-${cardRatio.replace(":", "x")}.png`}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-indigo-700 px-3 text-xs font-semibold text-white hover:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Download card</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cardUrl = `${window.location.origin}/api/v1/polls/${poll.code}/card?format=png&ratio=${encodeURIComponent(cardRatio)}`;
+                        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+                          void navigator
+                            .share({
+                              title: poll.question,
+                              text: `Results for "${poll.question}"`,
+                              url: `${window.location.origin}/p/${poll.code}`,
+                            })
+                            .catch(() => {});
+                          return;
+                        }
+                        if (typeof navigator !== "undefined" && navigator.clipboard) {
+                          void navigator.clipboard.writeText(cardUrl).then(() => {
+                            setCardShareCopied(true);
+                            setTimeout(() => setCardShareCopied(false), 2000);
+                          });
+                        }
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    >
+                      <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{cardShareCopied ? "Copied card link" : "Share card"}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           ) : (
             <section className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-100 p-5 text-sm font-medium text-slate-700">
               <Lock className="h-4 w-4 shrink-0 text-slate-600" aria-hidden="true" />
