@@ -1,11 +1,17 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { Check, CheckCircle2, Clock, Eye, Lock, WifiOff } from "lucide-react";
 import type { CastVoteInput, CastVoteResult, PollPublic, ResultsSnapshot } from "@/contracts";
 import { useCooldown } from "@/hooks/useCooldown";
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
 import { ResultsBars } from "@/modules/votes/components/ResultsBars";
+
+const RankedBallotList = dynamic(
+  () => import("@/modules/votes/components/RankedBallotList").then((m) => m.RankedBallotList),
+  { ssr: true },
+);
 
 function formatRemaining(ms: number): string {
   if (ms <= 0) return "Closed";
@@ -67,7 +73,16 @@ export function PollVoteView({
     }
   }, [effectiveStatus, poll.id, poll.resultsVisibility, poll.viewer.canSeeResults]);
 
-  const [selectedIds, setSelectedIds] = React.useState<string[]>(initialPoll.viewer.votedOptionIds);
+  const [selectedIds, setSelectedIds] = React.useState<string[]>(() => {
+    if (initialPoll.viewer.votedOptionIds.length > 0) {
+      return initialPoll.viewer.votedOptionIds;
+    }
+    if (initialPoll.type === "RANKED") {
+      return initialPoll.options.map((o) => o.id);
+    }
+    return [];
+  });
+  const maxSelections = poll.maxSelections ?? poll.options.length;
   const [textAnswer, setTextAnswer] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
