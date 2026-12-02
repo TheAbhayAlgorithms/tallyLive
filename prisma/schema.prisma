@@ -113,6 +113,10 @@ model Poll {
   description        String?           @db.VarChar(1000)
   type               PollType          @default(SINGLE)
   maxSelections      Int               @default(1)
+  maxEntries         Int               @default(3)
+  allowUpvotes       Boolean           @default(false)
+  answersLocked      Boolean           @default(false)
+  blockedTerms       String[]          @default([])
   status             PollStatus        @default(OPEN)
   resultsVisibility  ResultsVisibility @default(ALWAYS)
   requireLogin       Boolean           @default(false)
@@ -170,18 +174,32 @@ model Vote {
 }
 
 model VoteChoice {
-  id             String  @id @default(cuid())
+  id             String       @id @default(cuid())
   voteId         String
-  vote           Vote    @relation(fields: [voteId], references: [id], onDelete: Cascade)
+  vote           Vote         @relation(fields: [voteId], references: [id], onDelete: Cascade)
   optionId       String?
-  option         Option? @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  option         Option?      @relation(fields: [optionId], references: [id], onDelete: Cascade)
   rank           Int?
-  text           String? @db.VarChar(80)
+  text           String?      @db.VarChar(280)
   normalizedText String?
+  isHidden       Boolean      @default(false)
+  upvoteCount    Int          @default(0)
+  answerVotes    AnswerVote[]
 
   @@unique([voteId, optionId])
   @@index([optionId])
   @@index([normalizedText])
+}
+
+model AnswerVote {
+  id        String     @id @default(cuid())
+  answerId  String
+  answer    VoteChoice @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  voterId   String
+  createdAt DateTime   @default(now()) @db.Timestamptz
+
+  @@unique([answerId, voterId])
+  @@index([answerId])
 }
 
 model Round {
