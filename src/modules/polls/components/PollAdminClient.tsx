@@ -35,7 +35,9 @@ import type {
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/modules/templates/schema";
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
 import { ShareSheet } from "@/modules/share/components/ShareSheet";
+import { FreeTextWall } from "@/modules/votes/components/FreeTextWall";
 import { ResultsBars } from "@/modules/votes/components/ResultsBars";
+import { WordCloudView } from "@/modules/votes/components/WordCloudView";
 
 type AdminTab = "overview" | "edit" | "insights" | "responses" | "export" | "danger" | "activity";
 
@@ -1360,13 +1362,52 @@ export function PollAdminClient(props: PollAdminInitialProps) {
 
       {/* TAB 4: Responses */}
       {activeTab === "responses" && (
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Responses & Moderation
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Votes on this poll are anonymous to the creator unless login-required public attribution is enabled. Individual free-text moderation and voter ban controls activate for WORDCLOUD and FREETEXT polls (Features 14 & 18).
-          </p>
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Responses &amp; Moderation
+            </h2>
+          </div>
+
+          {props.type === "FREETEXT" ? (
+            <FreeTextWall
+              pollCode={props.code}
+              answers={ownerSnapshot?.answers ?? []}
+              allowUpvotes={true}
+              canModerate={true}
+              onHideAnswer={(answerId) => {
+                void (async () => {
+                  const res = await fetch(
+                    `/api/v1/polls/${props.code}/answers/${answerId}`,
+                    {
+                      method: "PATCH",
+                      headers: adminHeaders(),
+                      body: JSON.stringify({ hidden: true }),
+                    },
+                  );
+                  if (res.ok) {
+                    setOwnerSnapshot((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            answers: (prev.answers ?? []).filter((a) => a.id !== answerId),
+                          }
+                        : prev,
+                    );
+                  }
+                })();
+              }}
+            />
+          ) : props.type === "WORDCLOUD" ? (
+            <WordCloudView
+              words={ownerSnapshot?.words ?? []}
+              totalVotes={totalVotes}
+            />
+          ) : (
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              Votes on this poll are anonymous to the creator unless login-required public attribution is enabled.
+            </p>
+          )}
         </section>
       )}
 

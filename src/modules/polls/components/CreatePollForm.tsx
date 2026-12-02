@@ -667,6 +667,34 @@ export function CreatePollForm() {
           </div>
         )}
 
+        {pollType === "WORDCLOUD" && (
+          <div className="space-y-1.5">
+            <label htmlFor="max-entries" className="block text-sm font-semibold text-slate-900">
+              Entries per voter (1–5)
+            </label>
+            <input
+              id="max-entries"
+              type="number"
+              min={1}
+              max={5}
+              defaultValue={3}
+              {...register("maxEntries", { valueAsNumber: true })}
+              className="h-10 w-28 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+            />
+          </div>
+        )}
+
+        {pollType === "FREETEXT" && (
+          <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 cursor-pointer">
+            <input
+              type="checkbox"
+              {...register("allowUpvotes")}
+              className="h-4 w-4 rounded border-slate-300 text-indigo-700 focus:ring-indigo-600"
+            />
+            <span>Allow voters to upvote answers</span>
+          </label>
+        )}
+
         <div className="border-t border-slate-200 pt-4">
           <button
             type="button"
