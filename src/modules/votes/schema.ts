@@ -25,9 +25,20 @@ export type RankedRound = z.infer<typeof RankedRoundSchema>;
 export const WordCountSchema = z.object({
   text: z.string(),
   count: z.number().int().nonnegative(),
+  weight: z.number().min(0).max(1).optional(),
 });
 
 export type WordCount = z.infer<typeof WordCountSchema>;
+
+export const FreeTextAnswerSchema = z.object({
+  id: z.string(),
+  text: z.string(),
+  upvoteCount: z.number().int().nonnegative(),
+  createdAt: z.string().datetime({ offset: true }),
+  viewerUpvoted: z.boolean().optional(),
+});
+
+export type FreeTextAnswer = z.infer<typeof FreeTextAnswerSchema>;
 
 export const ResultsSnapshotSchema = z.object({
   pollId: PollIdSchema,
@@ -38,6 +49,7 @@ export const ResultsSnapshotSchema = z.object({
   rankedRounds: z.array(RankedRoundSchema).optional(),
   winnerOptionId: PollIdSchema.nullable().optional(),
   words: z.array(WordCountSchema).optional(),
+  answers: z.array(FreeTextAnswerSchema).optional(),
   updatedAt: z.string().datetime({ offset: true }),
   version: z.number().int().nonnegative(),
 });
@@ -67,10 +79,21 @@ const RankedVoteInputSchema = z.object({
     .refine((ids) => new Set(ids).size === ids.length, "Duplicate options in ranking are not allowed"),
 });
 
-const TextVoteInputSchema = z.object({
-  kind: z.literal("text"),
-  text: cleanText(1, 80),
-});
+const TextVoteInputSchema = z
+  .object({
+    kind: z.literal("text"),
+    text: cleanText(1, 280).optional(),
+    texts: z.array(cleanText(1, 280)).min(1).max(5).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.text && (!data.texts || data.texts.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["text"],
+        message: "Provide at least 1 text response",
+      });
+    }
+  });
 
 export const CastVoteInputSchema = z.discriminatedUnion("kind", [
   SingleVoteInputSchema,

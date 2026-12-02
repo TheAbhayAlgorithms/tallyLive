@@ -57,12 +57,14 @@ export {
 export {
   CastVoteInputSchema,
   CastVoteResultSchema,
+  FreeTextAnswerSchema,
   RankedRoundSchema,
   ResultsOptionSchema,
   ResultsSnapshotSchema,
   WordCountSchema,
   type CastVoteInput,
   type CastVoteResult,
+  type FreeTextAnswer,
   type RankedRound,
   type ResultsOption,
   type ResultsSnapshot,
@@ -70,12 +72,14 @@ export {
 } from "@/modules/votes/schema";
 
 export {
+  ModerationEventSchema,
   PresenceEventSchema,
   ResultsEventSchema,
   RoundEventSchema,
   SetEventSchema,
   SseEventSchema,
   StatusEventSchema,
+  type ModerationEvent,
   type PresenceEvent,
   type ResultsEvent,
   type RoundEvent,

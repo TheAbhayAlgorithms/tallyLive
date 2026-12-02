@@ -59,12 +59,30 @@ export const SetEventSchema = BaseSseEventSchema.extend({
 
 export type SetEvent = z.infer<typeof SetEventSchema>;
 
+export const ModerationEventSchema = BaseSseEventSchema.extend({
+  type: z.literal("moderation"),
+  payload: z.object({
+    pollId: PollIdSchema,
+    action: z.enum([
+      "hide_answer",
+      "unhide_answer",
+      "lock_answers",
+      "unlock_answers",
+    ]),
+    answerId: z.string().optional(),
+    answersLocked: z.boolean().optional(),
+  }),
+});
+
+export type ModerationEvent = z.infer<typeof ModerationEventSchema>;
+
 export const SseEventSchema = z.discriminatedUnion("type", [
   ResultsEventSchema,
   StatusEventSchema,
   PresenceEventSchema,
   RoundEventSchema,
   SetEventSchema,
+  ModerationEventSchema,
 ]);
 
 export type SseEvent = z.infer<typeof SseEventSchema>;
