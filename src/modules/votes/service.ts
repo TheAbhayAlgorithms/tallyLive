@@ -7,15 +7,19 @@ import {
   type CastVoteResult,
   type PollPublic,
   type PollViewer,
+  type RankedRound,
   type ResultsSnapshot,
 } from "@/contracts";
 import { db } from "@/lib/db";
 import { AppError, conflict, gone, notFound, unauthorized, validation } from "@/lib/errors";
 import type { Viewer } from "@/lib/http";
 import { getRealtimeAdapter, type RealtimeAdapter } from "@/lib/realtime";
+import { redisStore } from "@/lib/redis";
 import type { PollWithOptions } from "@/modules/polls/repo";
 import { canSeeResults, computeEffectiveStatus } from "@/modules/polls/visibility";
-import { incrementVoteCounts } from "./repo";
+import { computeInstantRunoff } from "./irv";
+import { getRankedBallotsForPoll, incrementVoteCounts } from "./repo";
+import { computeLargestRemainderPercentages } from "./rounding";
 
 /**
  * Duplicate Prevention Layers:
@@ -67,19 +71,77 @@ export function isOwnerOrAdmin(
 export function buildResultsSnapshot(poll: PollWithOptions, now: Date = new Date()): ResultsSnapshot {
   const effectiveStatus = computeEffectiveStatus(poll, now);
   const total = poll.totalVotes;
+  const largestRemainder =
+    poll.type === "MULTIPLE"
+      ? null
+      : computeLargestRemainderPercentages(
+          poll.options.map((opt) => ({ id: opt.id, count: opt.voteCount })),
+        );
 
   return {
     pollId: poll.id,
+    pollType: poll.type,
     status: effectiveStatus,
     totalVotes: total,
     options: poll.options.map((opt) => ({
       id: opt.id,
       label: opt.label,
       count: opt.voteCount,
-      percent: total > 0 ? Math.round((opt.voteCount / total) * 1000) / 10 : 0,
+      percent:
+        largestRemainder !== null
+          ? (largestRemainder.get(opt.id) ?? 0)
+          : total > 0
+            ? Math.min(100, Math.round((opt.voteCount / total) * 1000) / 10)
+            : 0,
     })),
     updatedAt: poll.updatedAt.toISOString(),
     version: poll.version,
+  };
+}
+
+export async function buildResultsSnapshotWithIrv(
+  poll: PollWithOptions,
+  now: Date = new Date(),
+): Promise<ResultsSnapshot> {
+  const base = buildResultsSnapshot(poll, now);
+  if (poll.type !== "RANKED") {
+    return base;
+  }
+
+  const cacheKey = `irv:${poll.id}:${poll.version}`;
+  try {
+    const cached = await redisStore.get(cacheKey);
+    if (cached) {
+      const parsed = JSON.parse(cached) as {
+        rankedRounds: RankedRound[];
+        winnerOptionId: string | null;
+      };
+      return {
+        ...base,
+        rankedRounds: parsed.rankedRounds,
+        winnerOptionId: parsed.winnerOptionId,
+      };
+    }
+  } catch {
+    // Ignore Redis cache read error and recompute cleanly from Postgres
+  }
+
+  const ballots = await getRankedBallotsForPoll(poll.id);
+  const irv = computeInstantRunoff(
+    ballots,
+    poll.options.map((o) => ({ id: o.id, position: o.position, label: o.label })),
+  );
+
+  const cachedPayload = {
+    rankedRounds: irv.rounds,
+    winnerOptionId: irv.winner,
+  };
+  await redisStore.set(cacheKey, JSON.stringify(cachedPayload), 3600).catch(() => {});
+
+  return {
+    ...base,
+    rankedRounds: cachedPayload.rankedRounds,
+    winnerOptionId: cachedPayload.winnerOptionId,
   };
 }
 
@@ -205,7 +267,10 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
           },
         },
         include: {
-          choices: { select: { optionId: true } },
+          choices: {
+            orderBy: { rank: "asc" },
+            select: { optionId: true },
+          },
         },
       });
 
@@ -222,6 +287,7 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
         question: record.question,
         description: record.description,
         type: record.type,
+        maxSelections: record.maxSelections,
         status: effectiveStatus,
         options: record.options.map((o) => ({
           id: o.id,
@@ -292,7 +358,7 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
       }
 
       return {
-        snapshot: buildResultsSnapshot(record, now),
+        snapshot: await buildResultsSnapshotWithIrv(record, now),
         isOwner: owner,
         isPublicAlways: record.resultsVisibility === "ALWAYS",
       };
@@ -362,6 +428,11 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
           const optionIds = choices
             .map((c) => c.optionId)
             .filter((id): id is string => typeof id === "string");
+          // For RANKED polls, Option.voteCount stores Round-1 first-preference counts
+          const optionIdsForCount =
+            poll.type === "RANKED"
+              ? optionIds.slice(0, 1)
+              : optionIds;
 
           const createdVote = await tx.vote.create({
             data: {
@@ -382,7 +453,7 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
             select: { id: true },
           });
 
-          await incrementVoteCounts(tx, { pollId: poll.id, optionIds });
+          await incrementVoteCounts(tx, { pollId: poll.id, optionIds: optionIdsForCount });
 
           const refreshed = await tx.poll.findUnique({
             where: { id: poll.id },
@@ -412,7 +483,7 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
         throw err;
       }
 
-      const snapshot = buildResultsSnapshot(updatedPoll, now);
+      const snapshot = await buildResultsSnapshotWithIrv(updatedPoll, now);
 
       // Publish after commit; failures are logged and never fail the vote
       try {

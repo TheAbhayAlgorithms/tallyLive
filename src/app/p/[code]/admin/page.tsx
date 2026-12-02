@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import { PollAdminClient } from "@/modules/polls/components/PollAdminClient";
 import { effectiveStatus } from "@/modules/polls/lifecycle";
 import { getPollByCodeWithOptions } from "@/modules/polls/repo";
-import { buildResultsSnapshot } from "@/modules/votes/service";
+import { buildResultsSnapshotWithIrv } from "@/modules/votes/service";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +60,7 @@ export default async function PollAdminPage({
         }))}
         isCreated={created === "1"}
         isSessionOwner={isSessionOwner}
-        initialSnapshot={canPassInitialSnapshot ? buildResultsSnapshot(poll) : null}
+        initialSnapshot={canPassInitialSnapshot ? await buildResultsSnapshotWithIrv(poll) : null}
       />
     </main>
   );
