@@ -10,6 +10,9 @@ export interface CreatePollRepoInput {
   description: string | null;
   type: PollType;
   maxSelections: number;
+  maxEntries?: number;
+  allowUpvotes?: boolean;
+  blockedTerms?: string[];
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
@@ -37,6 +40,10 @@ export interface PollWithOptions {
   description: string | null;
   type: PollType;
   maxSelections: number;
+  maxEntries: number;
+  allowUpvotes: boolean;
+  answersLocked: boolean;
+  blockedTerms: string[];
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
@@ -66,6 +73,10 @@ const pollWithOptionsSelect = {
   description: true,
   type: true,
   maxSelections: true,
+  maxEntries: true,
+  allowUpvotes: true,
+  answersLocked: true,
+  blockedTerms: true,
   status: true,
   resultsVisibility: true,
   requireLogin: true,
@@ -172,6 +183,9 @@ export async function createPollInTransaction(
         description: input.description,
         type: input.type,
         maxSelections: input.maxSelections,
+        maxEntries: input.maxEntries ?? 3,
+        allowUpvotes: input.allowUpvotes ?? false,
+        blockedTerms: input.blockedTerms ?? [],
         status: input.status,
         resultsVisibility: input.resultsVisibility,
         requireLogin: input.requireLogin,
