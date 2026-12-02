@@ -117,6 +117,10 @@ model Poll {
   allowUpvotes       Boolean           @default(false)
   answersLocked      Boolean           @default(false)
   blockedTerms       String[]          @default([])
+  roundsMode         Boolean           @default(false)
+  quizMode           Boolean           @default(false)
+  roundDurationSec   Int               @default(30)
+  revealDelaySec     Int               @default(3)
   status             PollStatus        @default(OPEN)
   resultsVisibility  ResultsVisibility @default(ALWAYS)
   requireLogin       Boolean           @default(false)
@@ -136,6 +140,7 @@ model Poll {
   rounds    Round[]
   reports   Report[]
   auditLogs AuditLog[]
+  scores    Score[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@index([status, closesAt])
@@ -149,6 +154,7 @@ model Option {
   label     String       @db.VarChar(120)
   position  Int
   color     String?
+  isCorrect Boolean      @default(false)
   voteCount Int          @default(0)
   choices   VoteChoice[]
 
@@ -160,6 +166,8 @@ model Vote {
   id            String       @id @default(cuid())
   pollId        String
   poll          Poll         @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  roundId       String?
+  round         Round?       @relation(fields: [roundId], references: [id], onDelete: Cascade)
   voterId       String
   userId        String?
   user          User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -169,7 +177,8 @@ model Vote {
   createdAt     DateTime     @default(now()) @db.Timestamptz
   choices       VoteChoice[]
 
-  @@unique([pollId, voterId])
+  @@index([pollId, voterId])
+  @@index([roundId, voterId])
   @@index([pollId, createdAt])
 }
 
@@ -210,9 +219,27 @@ model Round {
   startsAt DateTime    @db.Timestamptz
   endsAt   DateTime    @db.Timestamptz
   revealAt DateTime?   @db.Timestamptz
+  points   Int         @default(1000)
   status   RoundStatus @default(PENDING)
+  votes    Vote[]
 
   @@unique([pollId, index])
+  @@index([status, endsAt])
+}
+
+model Score {
+  id           String   @id @default(cuid())
+  pollId       String
+  poll         Poll     @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  voterId      String
+  displayName  String   @default("Player") @db.VarChar(40)
+  points       Int      @default(0)
+  correctCount Int      @default(0)
+  streak       Int      @default(0)
+  updatedAt    DateTime @updatedAt @db.Timestamptz
+
+  @@unique([pollId, voterId])
+  @@index([pollId, points(sort: Desc)])
 }
 
 model Report {
