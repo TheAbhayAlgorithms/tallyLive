@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
+import { auth } from "@/lib/auth";
+import { PollAdminClient } from "@/modules/polls/components/PollAdminClient";
 import { effectiveStatus } from "@/modules/polls/lifecycle";
-import { PollCreatedSheet } from "@/modules/polls/components/PollCreatedSheet";
 import { getPollByCodeWithOptions } from "@/modules/polls/repo";
+import { buildResultsSnapshot } from "@/modules/votes/service";
 
 export const dynamic = "force-dynamic";
 
@@ -14,20 +16,51 @@ export default async function PollAdminPage({
 }) {
   const { code } = await params;
   const { created } = await searchParams;
-  const poll = await getPollByCodeWithOptions(code);
+  const [poll, session] = await Promise.all([
+    getPollByCodeWithOptions(code),
+    auth(),
+  ]);
 
   if (!poll) {
     notFound();
   }
 
+  const viewerUserId = session?.user?.id ?? null;
+  const isSessionOwner = Boolean(viewerUserId && poll.ownerId === viewerUserId);
+  const status = effectiveStatus(poll);
+
+  // Only include counts from SSR if the viewer is authenticated as the owner
+  // (or results are public ALWAYS). Anonymous admin links unlock counts after verifying #key.
+  const canPassInitialSnapshot =
+    isSessionOwner || poll.resultsVisibility === "ALWAYS" || (poll.ownerId === null && poll.totalVotes === 0);
+
   return (
-    <main className="mx-auto min-h-screen max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
-      <PollCreatedSheet
+    <main className="mx-auto min-h-screen max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
+      <PollAdminClient
+        id={poll.id}
         code={poll.code}
         question={poll.question}
+        description={poll.description}
+        type={poll.type}
+        maxSelections={poll.maxSelections}
+        status={status}
+        resultsVisibility={poll.resultsVisibility}
+        requireLogin={poll.requireLogin}
+        allowAnonymousName={poll.allowAnonymousName}
+        closesAt={poll.closesAt ? poll.closesAt.toISOString() : null}
+        totalVotes={poll.totalVotes}
+        version={poll.version}
+        ownerId={poll.ownerId}
+        createdAt={poll.createdAt.toISOString()}
+        options={poll.options.map((o) => ({
+          id: o.id,
+          label: o.label,
+          position: o.position,
+          color: o.color,
+        }))}
         isCreated={created === "1"}
-        initialStatus={effectiveStatus(poll)}
-        initialClosesAt={poll.closesAt ? poll.closesAt.toISOString() : null}
+        isSessionOwner={isSessionOwner}
+        initialSnapshot={canPassInitialSnapshot ? buildResultsSnapshot(poll) : null}
       />
     </main>
   );

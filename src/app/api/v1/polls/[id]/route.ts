@@ -1,4 +1,5 @@
-import { forbidden, notImplemented } from "@/lib/errors";
+import { NextResponse } from "next/server";
+import { forbidden } from "@/lib/errors";
 import {
   cacheControlForViewerSpecific,
   computeStrongETag,
@@ -36,6 +37,7 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
       "Cache-Control": cacheControl,
       Vary: "Cookie",
       "X-Results-Scope": isOwner ? "owner" : "viewer",
+      "X-Poll-Version": String(version),
     },
   };
 });
@@ -53,9 +55,16 @@ export const PATCH = withHandler<{ id: string }>(async (req, { params, ctx }) =>
   return { data: updated };
 });
 
-export const DELETE = withHandler<{ id: string }>(async (_req, { ctx }) => {
+export const DELETE = withHandler<{ id: string }>(async (_req, { params, ctx }) => {
   if (ctx.viewer.kind !== "user" && !ctx.adminKey) {
     throw forbidden("Owner session or X-Admin-Key is required");
   }
-  throw notImplemented("DELETE /api/v1/polls/{id} will be implemented in Feature 20");
+  const { id } = await params;
+  await pollService.deletePoll(id, ctx.viewer, ctx.adminKey, ctx.requestId);
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      "X-Request-Id": ctx.requestId,
+    },
+  });
 });

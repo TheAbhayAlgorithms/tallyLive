@@ -6,17 +6,19 @@ import {
 } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import {
+  AuditLogEntrySchema,
   CastVoteInputSchema,
   CastVoteResultSchema,
   CreatePollInputSchema,
   CursorSchema,
+  DashboardSortSchema,
+  DashboardStatusFilterSchema,
   IsoDateSchema,
   LimitSchema,
   PollAdminSchema,
   PollCodeSchema,
   PollIdSchema,
   PollPublicSchema,
-  PollStatusSchema,
   PresenceEventSchema,
   ProblemDetailsSchema,
   ResultsEventSchema,
@@ -138,7 +140,9 @@ registerRoute({
     query: z.object({
       cursor: CursorSchema.optional(),
       limit: LimitSchema.optional(),
-      status: PollStatusSchema.optional(),
+      status: DashboardStatusFilterSchema.optional(),
+      sort: DashboardSortSchema.optional(),
+      q: z.string().max(200).optional(),
     }),
   },
   responses: {
@@ -431,6 +435,81 @@ registerRoute({
     401: ProblemResponse,
     403: ProblemResponse,
     404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls/{id}/duplicate",
+  summary: "Duplicate a poll",
+  tags: ["Polls"],
+  request: {
+    params: IdOrCodeParamSchema,
+    headers: AdminKeyHeaderSchema,
+  },
+  responses: {
+    201: {
+      description: "Duplicated poll created",
+      content: { "application/json": { schema: z.object({ data: PollAdminSchema }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls/{id}/restore",
+  summary: "Restore a soft-deleted poll",
+  tags: ["Polls"],
+  request: {
+    params: IdOrCodeParamSchema,
+    headers: AdminKeyHeaderSchema,
+  },
+  responses: {
+    200: {
+      description: "Poll restored",
+      content: { "application/json": { schema: z.object({ data: PollAdminSchema }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+    410: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/polls/{id}/audit",
+  summary: "Get poll activity audit log",
+  tags: ["Polls"],
+  request: {
+    params: IdOrCodeParamSchema,
+    headers: AdminKeyHeaderSchema,
+  },
+  responses: {
+    200: {
+      description: "Audit log entries",
+      content: { "application/json": { schema: z.object({ data: z.array(AuditLogEntrySchema) }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/me/stream",
+  summary: "Multiplexed SSE stream for dashboard open polls",
+  tags: ["Realtime"],
+  responses: {
+    200: {
+      description: "text/event-stream",
+      content: { "text/event-stream": { schema: z.string() } },
+    },
+    401: ProblemResponse,
   },
 });
 

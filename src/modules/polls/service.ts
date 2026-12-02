@@ -13,7 +13,7 @@ import {
 } from "@/contracts";
 import { db } from "@/lib/db";
 import { conflict, forbidden, gone, notFound, unauthorized, validation } from "@/lib/errors";
-import type { Viewer } from "@/lib/http";
+import { decodeCursor, encodeCursor, type Viewer } from "@/lib/http";
 import { generatePollCode } from "@/lib/ids/code";
 import { getRealtimeAdapter } from "@/lib/realtime";
 import { redis } from "@/lib/redis";
@@ -406,22 +406,30 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
         throw unauthorized("Sign in to list your polls");
       }
       const now = new Date();
+      const limit = Math.min(Math.max(params.limit ?? 20, 1), 100);
+      const cursorId = params.cursor ? decodeCursor(params.cursor).id : undefined;
+
       const [page, summary] = await Promise.all([
         listPollsForDashboard({
           ownerId: viewer.userId,
           status: params.status,
           q: params.q,
           sort: params.sort,
-          limit: params.limit,
-          cursor: params.cursor,
+          limit,
+          cursor: cursorId,
           now,
         }),
         getDashboardSummary(viewer.userId, now),
       ]);
 
+      const lastItem = page.hasMore ? page.items.at(-1) : undefined;
+      const nextCursor = lastItem
+        ? encodeCursor({ createdAt: lastItem.createdAt, id: lastItem.id })
+        : null;
+
       return {
         items: page.items.map((p) => mapPollToAdmin(p, deps.appUrl, now)),
-        nextCursor: page.nextCursor,
+        nextCursor,
         summary,
       };
     },

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
-import { BarChart3, Hash, LogIn, LogOut } from "lucide-react";
+import { BarChart3, Hash, LayoutDashboard, LogIn, LogOut } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export function Header() {
@@ -31,6 +31,14 @@ export function Header() {
           >
             <Hash className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Join with code</span>
+          </Link>
+
+          <Link
+            href="/dashboard"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+          >
+            <LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">My polls</span>
           </Link>
 
           <ThemeToggle />

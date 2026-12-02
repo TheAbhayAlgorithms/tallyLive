@@ -33,16 +33,22 @@ export const GET = withHandler(async (req, { ctx }) => {
   }
   const query = parseQuery(req.url, ListPollsQuerySchema);
 
+  const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
   const result = await pollService.listMyPolls(ctx.viewer, {
     status: query.status,
     q: query.q,
     sort: query.sort,
-    limit: query.limit,
+    limit,
     cursor: query.cursor,
   });
 
-  return ok(result, {
+  return ok(result.items, {
     requestId: ctx.requestId,
+    meta: {
+      nextCursor: result.nextCursor,
+      limit,
+      summary: result.summary,
+    },
     headers: {
       "Cache-Control": "private, no-cache",
     },
