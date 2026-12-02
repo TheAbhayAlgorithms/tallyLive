@@ -7,14 +7,15 @@ import * as React from "react";
  */
 export function useCooldown() {
   const [secondsLeft, setSecondsLeft] = React.useState(0);
+  const isCoolingDown = secondsLeft > 0;
 
   React.useEffect(() => {
-    if (secondsLeft <= 0) return;
+    if (!isCoolingDown) return;
     const timer = setInterval(() => {
       setSecondsLeft((prev) => (prev > 1 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
-  }, [secondsLeft > 0]);
+  }, [isCoolingDown]);
 
   const startFromResponse = React.useCallback((res: Response, fallbackSeconds = 30) => {
     const rawRetry = res.headers.get("Retry-After");
@@ -24,5 +25,5 @@ export function useCooldown() {
     return secs;
   }, []);
 
-  return { secondsLeft, startFromResponse, isCoolingDown: secondsLeft > 0 };
+  return { secondsLeft, startFromResponse, isCoolingDown };
 }

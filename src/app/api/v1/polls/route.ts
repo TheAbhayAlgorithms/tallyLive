@@ -67,13 +67,14 @@ export const POST = withHandler(async (req, { ctx }) => {
   checkBotUserAgentHeuristics(req, ctx.requestId);
   const ip = getClientIp(req);
   const ipHash = hashIpAddress(ip);
-  const isUser = ctx.viewer.kind === "user";
-  const policy = isUser
-    ? RATE_LIMIT_POLICIES.createPollAuthenticated
-    : RATE_LIMIT_POLICIES.createPollAnonymous;
-  const viewerKey = isUser
-    ? `create-poll:user:${ctx.viewer.userId}`
-    : `create-poll:anon:${ipHash}:${ctx.viewer.voterId}`;
+  const policy =
+    ctx.viewer.kind === "user"
+      ? RATE_LIMIT_POLICIES.createPollAuthenticated
+      : RATE_LIMIT_POLICIES.createPollAnonymous;
+  const viewerKey =
+    ctx.viewer.kind === "user"
+      ? `create-poll:user:${ctx.viewer.userId}`
+      : `create-poll:anon:${ipHash}:${ctx.viewer.voterId}`;
 
   const rl = await checkRateLimit({
     key: viewerKey,
@@ -96,7 +97,7 @@ export const POST = withHandler(async (req, { ctx }) => {
   }
 
   checkHoneypotAndSubmitTiming(parsedJson, ctx.requestId);
-  if (!isUser && parsedJson && typeof parsedJson === "object") {
+  if (ctx.viewer.kind !== "user" && parsedJson && typeof parsedJson === "object") {
     const token = (parsedJson as Record<string, unknown>).turnstileToken;
     await verifyTurnstileIfEnabled({ token, ip, requestId: ctx.requestId });
   }

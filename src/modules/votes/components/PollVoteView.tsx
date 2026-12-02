@@ -189,7 +189,7 @@ export function PollVoteView({
         setSubmitting(false);
       }
     },
-    [poll],
+    [poll, startFromResponse],
   );
 
   React.useEffect(() => {

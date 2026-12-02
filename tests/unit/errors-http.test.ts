@@ -100,8 +100,10 @@ describe("withHandler", () => {
     expect(body.code).toBe("RATE_LIMITED");
   });
 
+import { logger } from "@/lib/logger";
+
   it("logs unknown errors and returns 500 problem+json", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation((() => {}) as never);
     const handler = withHandler(async () => {
       throw new Error("boom");
     });

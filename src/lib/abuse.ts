@@ -143,7 +143,7 @@ export async function verifyTurnstileIfEnabled(params: {
 
   if (!res.ok) {
     logger.warn(
-      { requestId, status: res.status, event: "turnstile_verify_http_error" },
+      { requestId: params.requestId, status: res.status, event: "turnstile_verify_http_error" },
       "Turnstile verification HTTP failure",
     );
     throw forbidden("Challenge verification failed");
