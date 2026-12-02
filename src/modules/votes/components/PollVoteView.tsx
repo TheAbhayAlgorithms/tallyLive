@@ -88,6 +88,10 @@ export function PollVoteView({
     void refreshRoundsAndLeaderboard();
   }, [refreshRoundsAndLeaderboard]);
 
+  React.useEffect(() => {
+    fetch(`/api/v1/polls/${poll.id}/view`, { method: "POST" }).catch(() => {});
+  }, [poll.id]);
+
   const handleRoundEvent = React.useCallback(
     (payload: RoundEvent["payload"]) => {
       if (payload.status === "ACTIVE" && payload.startsAt && payload.endsAt) {

@@ -36,6 +36,7 @@ import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/modules/templates/
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
 import { Code2 } from "lucide-react";
 import { EmbedGenerator } from "@/modules/embed/components/EmbedGenerator";
+import { InsightsTab } from "@/modules/insights/components/InsightsTab";
 import { ShareSheet } from "@/modules/share/components/ShareSheet";
 import { QuizLeaderboard } from "@/modules/rounds/components/QuizLeaderboard";
 import type { LeaderboardEntry, RoundItem } from "@/modules/rounds/schema";
@@ -1497,28 +1498,7 @@ export function PollAdminClient(props: PollAdminInitialProps) {
 
       {/* TAB 3: Insights */}
       {activeTab === "insights" && (
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Poll Insights Snapshot
-          </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-              <div className="text-xs font-semibold uppercase text-slate-500">Total votes</div>
-              <div className="mt-1 text-2xl font-extrabold tabular-nums">{totalVotes}</div>
-            </div>
-            <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-              <div className="text-xs font-semibold uppercase text-slate-500">Poll type</div>
-              <div className="mt-1 text-lg font-bold">{props.type}</div>
-            </div>
-            <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-              <div className="text-xs font-semibold uppercase text-slate-500">Visibility</div>
-              <div className="mt-1 text-lg font-bold">{resultsVisibility}</div>
-            </div>
-          </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Time-series, country breakdown, device analytics, and HyperLogLog unique viewer conversion metrics will plug in here in Feature 19.
-          </p>
-        </section>
+        <InsightsTab code={props.code} adminHeaders={adminHeaders} />
       )}
 
       {/* TAB 4: Responses */}
