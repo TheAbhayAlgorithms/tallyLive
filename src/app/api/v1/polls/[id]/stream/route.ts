@@ -38,9 +38,10 @@ function getStreamTracker() {
 
 export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
   const { id } = await params;
+  const voterKey = ctx.viewer.kind === "user" ? ctx.viewer.userId : ctx.viewer.voterId;
   const ipHash = hashIpAddress(getClientIp(req));
   const sseIpRl = await checkRateLimit({
-    key: `sse:ip:${ipHash}`,
+    key: `sse:ip:${ipHash}:${voterKey}`,
     limit: RATE_LIMIT_POLICIES.sseConnectPerIp.limit,
     windowSeconds: RATE_LIMIT_POLICIES.sseConnectPerIp.windowSec,
     failMode: "open",
@@ -50,7 +51,6 @@ export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
     throw rateLimited(sseIpRl.retryAfterSeconds, "Too many stream connection attempts");
   }
 
-  const voterKey = ctx.viewer.kind === "user" ? ctx.viewer.userId : ctx.viewer.voterId;
   const tracker = getStreamTracker();
 
   const currentVoterStreams = tracker.byVoter.get(voterKey) ?? 0;
