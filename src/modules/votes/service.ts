@@ -122,6 +122,22 @@ export async function buildResultsSnapshotWithIrv(
 ): Promise<ResultsSnapshot> {
   const base = buildResultsSnapshot(poll, now);
 
+  let correctOptionIds: string[] | undefined;
+  if (poll.quizMode) {
+    const isClosed = computeEffectiveStatus(poll, now) === "CLOSED";
+    const revealedRound = isClosed
+      ? true
+      : Boolean(
+          await db.round.findFirst({
+            where: { pollId: poll.id, status: { in: ["REVEALED", "CLOSED"] } },
+            select: { id: true },
+          }),
+        );
+    if (revealedRound) {
+      correctOptionIds = poll.options.filter((o) => o.isCorrect).map((o) => o.id);
+    }
+  }
+
   if (poll.type === "WORDCLOUD") {
     // Rebuild/read from Postgres (and warm Redis sorted set words:{pollId} on cache miss)
     const rows = await getVisibleWordChoicesForPoll(poll.id);
@@ -155,7 +171,10 @@ export async function buildResultsSnapshotWithIrv(
   }
 
   if (poll.type !== "RANKED") {
-    return base;
+    return {
+      ...base,
+      ...(correctOptionIds ? { correctOptionIds } : {}),
+    };
   }
 
   const cacheKey = `irv:${poll.id}:${poll.version}`;
@@ -192,6 +211,7 @@ export async function buildResultsSnapshotWithIrv(
     ...base,
     rankedRounds: cachedPayload.rankedRounds,
     winnerOptionId: cachedPayload.winnerOptionId,
+    ...(correctOptionIds ? { correctOptionIds } : {}),
   };
 }
 
@@ -422,12 +442,19 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
       const owner = isOwnerOrAdmin(record, viewer, adminKey);
       const storedVoterId = resolveStoredVoterId(viewer);
 
-      const existingVote = await db.vote.findUnique({
+      const activeRound = record.roundsMode
+        ? await db.round.findFirst({
+            where: { pollId: record.id, status: { in: ["ACTIVE", "REVEALED"] } },
+            orderBy: { index: "desc" },
+            select: { id: true, status: true },
+          })
+        : null;
+
+      const existingVote = await db.vote.findFirst({
         where: {
-          pollId_voterId: {
-            pollId: record.id,
-            voterId: storedVoterId,
-          },
+          pollId: record.id,
+          voterId: storedVoterId,
+          ...(activeRound ? { roundId: activeRound.id } : { roundId: null }),
         },
         include: {
           choices: {
@@ -442,7 +469,11 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
         .map((c) => c.optionId)
         .filter((id): id is string => typeof id === "string");
 
-      const visibility = canSeeResults(record, { hasVoted, isOwner: owner }, now);
+      const baseVisibility = canSeeResults(record, { hasVoted, isOwner: owner }, now);
+      const antiCopyingLocked = Boolean(
+        record.roundsMode && activeRound?.status === "ACTIVE" && !owner,
+      );
+      const canSee = baseVisibility.allowed && !antiCopyingLocked;
 
       const pollPublic: PollPublic = {
         id: record.id,
@@ -454,6 +485,10 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
         maxEntries: record.maxEntries,
         allowUpvotes: record.allowUpvotes,
         answersLocked: record.answersLocked,
+        roundsMode: record.roundsMode,
+        quizMode: record.quizMode,
+        roundDurationSec: record.roundDurationSec,
+        revealDelaySec: record.revealDelaySec,
         status: effectiveStatus,
         options: record.options.map((o) => ({
           id: o.id,
@@ -464,10 +499,10 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
         resultsVisibility: record.resultsVisibility,
         requireLogin: record.requireLogin,
         closesAt: record.closesAt ? record.closesAt.toISOString() : null,
-        totalVotes: visibility.allowed ? record.totalVotes : null,
+        totalVotes: canSee ? record.totalVotes : null,
         viewer: {
           hasVoted,
-          canSeeResults: visibility.allowed,
+          canSeeResults: canSee,
           votedOptionIds,
         },
       };
@@ -498,12 +533,28 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
       const owner = isOwnerOrAdmin(record, viewer, adminKey);
       const storedVoterId = resolveStoredVoterId(viewer);
 
-      const existingVote = await db.vote.findUnique({
+      const activeRound = record.roundsMode
+        ? await db.round.findFirst({
+            where: { pollId: record.id, status: { in: ["ACTIVE", "REVEALED"] } },
+            orderBy: { index: "desc" },
+            select: { id: true, status: true },
+          })
+        : null;
+
+      if (record.roundsMode && activeRound?.status === "ACTIVE" && !owner) {
+        throw new AppError({
+          code: "RESULTS_HIDDEN",
+          status: 403,
+          title: "Results Hidden",
+          detail: "Results are hidden while the round is active",
+        });
+      }
+
+      const existingVote = await db.vote.findFirst({
         where: {
-          pollId_voterId: {
-            pollId: record.id,
-            voterId: storedVoterId,
-          },
+          pollId: record.id,
+          voterId: storedVoterId,
+          ...(activeRound ? { roundId: activeRound.id } : { roundId: null }),
         },
         select: { id: true },
       });
@@ -590,6 +641,30 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
             throw unauthorized("Sign in is required to vote in this poll");
           }
 
+          let activeRound: {
+            id: string;
+            index: number;
+            startsAt: Date;
+            endsAt: Date;
+          } | null = null;
+
+          if (poll.roundsMode) {
+            const round = await tx.round.findFirst({
+              where: { pollId: poll.id, status: "ACTIVE" },
+              orderBy: { index: "desc" },
+              select: { id: true, index: true, startsAt: true, endsAt: true },
+            });
+            if (!round || round.endsAt.getTime() <= graceNow.getTime()) {
+              throw new AppError({
+                code: "POLL_CLOSED",
+                status: 409,
+                title: "Round Closed",
+                detail: "No active timed round is currently accepting votes",
+              });
+            }
+            activeRound = round;
+          }
+
           const choices = validateInputAgainstPoll(input, poll);
           const optionIds = choices
             .map((c) => c.optionId)
@@ -603,6 +678,7 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
           const createdVote = await tx.vote.create({
             data: {
               pollId: poll.id,
+              roundId: activeRound ? activeRound.id : null,
               voterId: storedVoterId,
               userId: viewer.kind === "user" ? viewer.userId : null,
               ipHash: hashIpDaily(requestMeta.ip),
@@ -622,6 +698,10 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
 
           await incrementVoteCounts(tx, { pollId: poll.id, optionIds: optionIdsForCount });
 
+          const roundAnsweredCount = activeRound
+            ? await tx.vote.count({ where: { roundId: activeRound.id } })
+            : 0;
+
           const refreshed = await tx.poll.findUnique({
             where: { id: poll.id },
             include: {
@@ -637,6 +717,8 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
             voteId: createdVote.id,
             poll: refreshed,
             optionIds,
+            activeRound,
+            roundAnsweredCount,
           };
         });
 
@@ -670,30 +752,56 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
         }
       }
 
-      // Publish after commit; failures are logged and never fail the vote
+      // Publish after commit; in active rounds mode, emit participation count instead of per-option counts (anti-copying)
       try {
-        await realtime.publish(`results:${updatedPoll.id}`, {
-          id: String(updatedPoll.version),
-          type: "results",
-          ts: now.toISOString(),
-          payload: snapshot,
-        });
+        if (updatedPoll.roundsMode) {
+          const round = await db.round.findFirst({
+            where: { pollId: updatedPoll.id, status: "ACTIVE" },
+            orderBy: { index: "desc" },
+            include: { _count: { select: { votes: true } } },
+          });
+          if (round) {
+            await realtime.publish(`results:${updatedPoll.id}`, {
+              id: `${Date.now()}`,
+              type: "round",
+              ts: now.toISOString(),
+              payload: {
+                pollId: updatedPoll.id,
+                roundId: round.id,
+                roundIndex: round.index,
+                status: "ACTIVE",
+                startsAt: round.startsAt.toISOString(),
+                endsAt: round.endsAt.toISOString(),
+                serverNow: now.toISOString(),
+                answeredCount: round._count.votes,
+              },
+            });
+          }
+        } else {
+          await realtime.publish(`results:${updatedPoll.id}`, {
+            id: String(updatedPoll.version),
+            type: "results",
+            ts: now.toISOString(),
+            payload: snapshot,
+          });
+        }
       } catch (err) {
         console.error("Failed to publish vote update to Redis:", err);
       }
 
       const isOwner = updatedPoll.ownerId !== null && viewer.kind === "user" && updatedPoll.ownerId === viewer.userId;
-      const visibility = canSeeResults(updatedPoll, { hasVoted: true, isOwner }, now);
+      const baseVisibility = canSeeResults(updatedPoll, { hasVoted: true, isOwner }, now);
+      const canSeeNow = baseVisibility.allowed && !updatedPoll.roundsMode;
 
       const viewerState: PollViewer = {
         hasVoted: true,
-        canSeeResults: visibility.allowed,
+        canSeeResults: canSeeNow,
         votedOptionIds: chosenOptionIds,
       };
 
       return {
         voteId,
-        results: visibility.allowed ? snapshot : null,
+        results: canSeeNow ? snapshot : null,
         viewer: viewerState,
       };
     },
