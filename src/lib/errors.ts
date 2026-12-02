@@ -22,6 +22,7 @@ export type ProblemJson = z.infer<typeof problemJsonSchema>;
 
 export const ERROR_CODES = [
   "VALIDATION_FAILED",
+  "CONTENT_REJECTED",
   "POLL_NOT_FOUND",
   "POLL_CLOSED",
   "POLL_NOT_OPEN_YET",
