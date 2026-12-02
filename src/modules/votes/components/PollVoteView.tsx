@@ -188,6 +188,11 @@ export function PollVoteView({
   const [helpOpen, setHelpOpen] = React.useState(false);
   const [cardRatio, setCardRatio] = React.useState<"16:9" | "1:1" | "9:16">("16:9");
   const [cardShareCopied, setCardShareCopied] = React.useState(false);
+  const [reportOpen, setReportOpen] = React.useState(false);
+  const [reportReason, setReportReason] = React.useState("SPAM");
+  const [reportNote, setReportNote] = React.useState("");
+  const [reportBusy, setReportBusy] = React.useState(false);
+  const [reportSent, setReportSent] = React.useState(false);
   const { secondsLeft: cooldownSec, startFromResponse, isCoolingDown } = useCooldown();
 
   const idempotencyKeyRef = React.useRef<string>(
@@ -872,6 +877,113 @@ export function PollVoteView({
           )}
         </div>
       </div>
+
+      <div className="flex items-center justify-between border-t border-slate-200 pt-4 text-xs text-slate-500">
+        <span>PollPulse · Code {poll.code}</span>
+        <button
+          type="button"
+          onClick={() => setReportOpen(true)}
+          className="font-semibold text-slate-600 hover:text-red-700 hover:underline cursor-pointer"
+        >
+          Report poll
+        </button>
+      </div>
+
+      {reportOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Report poll"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setReportBusy(true);
+              void (async () => {
+                try {
+                  const res = await fetch(`/api/v1/polls/${poll.code}/reports`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      reason: reportReason,
+                      ...(reportNote.trim() ? { note: reportNote.trim() } : {}),
+                    }),
+                  });
+                  if (res.ok) {
+                    setReportSent(true);
+                    setTimeout(() => {
+                      setReportOpen(false);
+                      setReportSent(false);
+                      setReportNote("");
+                    }, 1200);
+                  }
+                } finally {
+                  setReportBusy(false);
+                }
+              })();
+            }}
+            className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <h2 className="text-lg font-bold text-slate-900">Report this poll</h2>
+            {reportSent ? (
+              <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">
+                Thank you. Your report has been submitted.
+              </p>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <label htmlFor="report-reason" className="block text-xs font-semibold text-slate-700">
+                    Reason
+                  </label>
+                  <select
+                    id="report-reason"
+                    value={reportReason}
+                    onChange={(e) => setReportReason(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                  >
+                    <option value="SPAM">Spam</option>
+                    <option value="HATE">Hate speech</option>
+                    <option value="SEXUAL">Sexual content</option>
+                    <option value="VIOLENCE">Violence</option>
+                    <option value="SCAM">Scam or phishing</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="report-note" className="block text-xs font-semibold text-slate-700">
+                    Details (optional)
+                  </label>
+                  <textarea
+                    id="report-note"
+                    rows={2}
+                    maxLength={500}
+                    value={reportNote}
+                    onChange={(e) => setReportNote(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 p-2.5 text-sm text-slate-900"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReportOpen(false)}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={reportBusy}
+                    className="rounded-lg bg-red-700 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    {reportBusy ? "Submitting..." : "Submit report"}
+                  </button>
+                </div>
+              </>
+            )}
+          </form>
+        </div>
+      )}
 
       {helpOpen && (
         <div

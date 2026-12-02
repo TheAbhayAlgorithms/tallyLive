@@ -63,6 +63,8 @@ export interface PollAdminInitialProps {
   embedEnabled?: boolean;
   allowedOrigins?: string[];
   hideBranding?: boolean;
+  suspicionScore?: number;
+  flaggedVotesCount?: number;
   status: PollStatus;
   resultsVisibility: ResultsVisibility;
   requireLogin: boolean;
@@ -183,6 +185,10 @@ export function PollAdminClient(props: PollAdminInitialProps) {
   const [templateSavedMsg, setTemplateSavedMsg] = React.useState<string | null>(
     null,
   );
+  const [flaggedVotesCount, setFlaggedVotesCount] = React.useState(
+    props.flaggedVotesCount ?? 0,
+  );
+  const [flagBusy, setFlagBusy] = React.useState(false);
   const [roundsList, setRoundsList] = React.useState<RoundItem[]>([]);
   const [leaderboardData, setLeaderboardData] = React.useState<{
     entries: LeaderboardEntry[];
@@ -993,6 +999,47 @@ export function PollAdminClient(props: PollAdminInitialProps) {
               <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
                 {templateSavedMsg}
               </p>
+            )}
+
+            {((props.suspicionScore ?? 0) >= 40 || flaggedVotesCount > 0) && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+              >
+                <div className="space-y-0.5">
+                  <p className="font-bold">Unusual voting activity detected</p>
+                  {flaggedVotesCount > 0 && (
+                    <p>Results currently excluding {flaggedVotesCount} flagged votes.</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={flagBusy}
+                  onClick={() => {
+                    setFlagBusy(true);
+                    void (async () => {
+                      try {
+                        const res = await fetch(
+                          `/api/v1/polls/${props.code}/suspicious-votes`,
+                          { method: "POST", headers: adminHeaders() },
+                        );
+                        if (res.ok) {
+                          const json = (await res.json()) as {
+                            data: { flaggedCount: number; totalVotes: number };
+                          };
+                          setFlaggedVotesCount(json.data.flaggedCount);
+                          setTotalVotes(json.data.totalVotes);
+                        }
+                      } finally {
+                        setFlagBusy(false);
+                      }
+                    })();
+                  }}
+                  className="rounded-lg bg-amber-800 px-3 py-1.5 font-semibold text-white hover:bg-amber-900 disabled:opacity-50 cursor-pointer"
+                >
+                  {flagBusy ? "Flagging..." : "Mark suspicious votes"}
+                </button>
+              </div>
             )}
 
             {(props.roundsMode || props.quizMode) && (

@@ -48,6 +48,8 @@ export default async function PollAdminPage({
         embedEnabled={poll.embedEnabled}
         allowedOrigins={poll.allowedOrigins}
         hideBranding={poll.hideBranding}
+        suspicionScore={poll.suspicionScore}
+        flaggedVotesCount={poll.flaggedVotesCount}
         status={status}
         resultsVisibility={poll.resultsVisibility}
         requireLogin={poll.requireLogin}
