@@ -2,11 +2,59 @@ export interface ContentCheckOptions {
   locale?: string;
   blockedTerms?: string[];
   blockUrls?: boolean;
+  detectPii?: boolean;
 }
 
 export interface ContentCheckResult {
   ok: boolean;
   reasons: string[];
+}
+
+export interface ModerationProvider {
+  checkFreeText(text: string): Promise<ContentCheckResult>;
+}
+
+export const noopModerationProvider: ModerationProvider = {
+  async checkFreeText() {
+    return { ok: true, reasons: [] };
+  },
+};
+
+/**
+ * Sample external ML moderation adapter with 800ms timeout and fail-open behavior.
+ */
+export function createExternalModerationProvider(
+  endpointUrl: string,
+  apiKey?: string,
+): ModerationProvider {
+  return {
+    async checkFreeText(text: string): Promise<ContentCheckResult> {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 800);
+      try {
+        const res = await fetch(endpointUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+          },
+          body: JSON.stringify({ input: text }),
+          signal: controller.signal,
+        });
+        if (!res.ok) return { ok: true, reasons: [] };
+        const json = (await res.json()) as { flagged?: boolean; categories?: string[] };
+        if (json.flagged) {
+          return { ok: false, reasons: json.categories ?? ["ML_FLAGGED"] };
+        }
+        return { ok: true, reasons: [] };
+      } catch {
+        // Fail-open on timeout (800ms) or network error
+        return { ok: true, reasons: [] };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
 }
 
 // Maintained baseline profanity / abuse tokens checked on word boundaries after skeleton folding
@@ -55,10 +103,12 @@ function foldSkeleton(input: string): string {
 }
 
 const URL_RE = /(?:https?:\/\/|www\.)\S+/i;
+const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const PHONE_RE = /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}/;
 
 /**
  * Checks user-submitted text for profanity (with leetspeak + NFKC confusable folding),
- * creator-defined blocked terms, and optional URL blocking.
+ * creator-defined blocked terms, optional URL blocking, and optional PII (email/phone).
  * Never echoes matched terms in reasons.
  */
 export function checkText(
@@ -91,6 +141,10 @@ export function checkText(
 
   if (options?.blockUrls && URL_RE.test(text)) {
     reasons.push("URL_NOT_ALLOWED");
+  }
+
+  if (options?.detectPii && (EMAIL_RE.test(text) || PHONE_RE.test(text))) {
+    reasons.push("PII_DETECTED");
   }
 
   return {
