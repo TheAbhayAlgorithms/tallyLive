@@ -100,6 +100,45 @@ registerRoute({
 
 registerRoute({
   method: "get",
+  path: "/api/v1/ready",
+  summary: "Readiness probe (DB, Redis, migrations)",
+  tags: ["System"],
+  responses: {
+    200: {
+      description: "Service is ready to accept traffic",
+      content: {
+        "application/json": {
+          schema: z.object({
+            data: z.object({
+              status: z.enum(["ready", "not_ready"]),
+              db: z.boolean(),
+              redis: z.boolean(),
+              migrationsApplied: z.boolean(),
+              appliedMigrationsCount: z.number(),
+              time: z.string(),
+            }),
+          }),
+        },
+      },
+    },
+    503: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/metrics",
+  summary: "Prometheus / JSON observability metrics",
+  tags: ["System"],
+  responses: {
+    200: {
+      description: "Current metrics snapshot",
+    },
+  },
+});
+
+registerRoute({
+  method: "get",
   path: "/api/v1/openapi.json",
   summary: "OpenAPI 3.1 specification",
   tags: ["System"],
