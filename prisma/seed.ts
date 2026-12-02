@@ -6,7 +6,7 @@ const TEMPLATES = [
   {
     slug: "quick-yes-no",
     title: "Quick yes/no",
-    category: "Decisions",
+    category: "Meetings",
     payload: {
       question: "Should we proceed with this proposal?",
       type: "SINGLE",
@@ -16,7 +16,7 @@ const TEMPLATES = [
   {
     slug: "team-lunch",
     title: "Team lunch",
-    category: "Social",
+    category: "Fun",
     payload: {
       question: "Where should we order lunch from today?",
       type: "SINGLE",
@@ -26,7 +26,7 @@ const TEMPLATES = [
   {
     slug: "retro-mood",
     title: "Retro mood",
-    category: "Agile",
+    category: "Team",
     payload: {
       question: "How are you feeling about this sprint?",
       type: "SINGLE",
@@ -40,16 +40,18 @@ const TEMPLATES = [
     payload: {
       question: "Which features should we prioritize next quarter?",
       type: "MULTIPLE",
+      maxSelections: 2,
       options: ["Real-time exports", "Slack integration", "Custom themes", "API webhooks"],
     },
   },
   {
     slug: "meeting-time-vibe-check",
     title: "Meeting time vibe check",
-    category: "Operations",
+    category: "Meetings",
     payload: {
       question: "Which time slots work best for our weekly sync?",
       type: "MULTIPLE",
+      maxSelections: 3,
       options: ["Tue 10:00 UTC", "Wed 14:00 UTC", "Thu 16:00 UTC", "Async only"],
     },
   },
@@ -66,7 +68,7 @@ const TEMPLATES = [
   {
     slug: "word-cloud-icebreaker",
     title: "Word cloud icebreaker",
-    category: "Icebreakers",
+    category: "Fun",
     payload: {
       question: "In one word, describe your current week",
       type: "WORDCLOUD",
@@ -76,11 +78,137 @@ const TEMPLATES = [
   {
     slug: "nps-0-10",
     title: "NPS 0-10",
-    category: "Feedback",
+    category: "Product",
     payload: {
       question: "How likely are you to recommend PollPulse to a colleague?",
       type: "SINGLE",
       options: ["0-3 (Detractor)", "4-6 (Passive)", "7-8 (Satisfied)", "9-10 (Promoter)"],
+    },
+  },
+  {
+    slug: "standup-mood",
+    title: "Standup mood",
+    category: "Team",
+    payload: {
+      question: "What is your energy level heading into today's standup?",
+      type: "SINGLE",
+      options: ["High energy", "Focused", "Need help unblocking", "Low battery"],
+    },
+  },
+  {
+    slug: "sprint-retro-start-stop-continue",
+    title: "Sprint retro Start/Stop/Continue",
+    category: "Team",
+    payload: {
+      question: "Share one practice our team should start, stop, or continue",
+      type: "WORDCLOUD",
+      options: [],
+    },
+  },
+  {
+    slug: "pizza-toppings",
+    title: "Pizza toppings",
+    category: "Fun",
+    payload: {
+      question: "Pick your top pizza toppings for team Friday",
+      type: "MULTIPLE",
+      maxSelections: 3,
+      options: ["Margherita", "Pepperoni", "Mushrooms", "Jalapenos", "Olives"],
+    },
+  },
+  {
+    slug: "rank-our-roadmap",
+    title: "Rank our roadmap",
+    category: "Product",
+    payload: {
+      question: "Rank our Q4 roadmap themes from highest to lowest priority",
+      type: "RANKED",
+      options: ["Mobile speed", "Enterprise SSO", "Live analytics", "API integrations"],
+    },
+  },
+  {
+    slug: "quiz-warm-up",
+    title: "Quiz warm-up",
+    category: "Education",
+    payload: {
+      question: "Which Postgres isolation level prevents dirty and non-repeatable reads?",
+      type: "SINGLE",
+      options: ["Read Committed", "Repeatable Read", "Serializable"],
+    },
+  },
+  {
+    slug: "event-feedback-1-5",
+    title: "Event feedback 1-5",
+    category: "Events",
+    payload: {
+      question: "How would you rate today's session overall?",
+      type: "SINGLE",
+      options: ["5 — Outstanding", "4 — Great", "3 — Good", "2 — Fair", "1 — Needs work"],
+    },
+  },
+  {
+    slug: "book-club-pick",
+    title: "Book club pick",
+    category: "Team",
+    payload: {
+      question: "Rank our candidates for next month's book club",
+      type: "RANKED",
+      options: [
+        "Designing Data-Intensive Applications",
+        "The Staff Engineer's Path",
+        "A Philosophy of Software Design",
+      ],
+    },
+  },
+  {
+    slug: "name-our-project",
+    title: "Name our project",
+    category: "Product",
+    payload: {
+      question: "Suggest a codename for our upcoming internal release",
+      type: "FREETEXT",
+      options: [],
+    },
+  },
+  {
+    slug: "workshop-topics",
+    title: "Workshop topics",
+    category: "Education",
+    payload: {
+      question: "Which deep-dive workshops would you attend this month?",
+      type: "MULTIPLE",
+      maxSelections: 2,
+      options: ["Query tuning", "Playwright testing", "Accessibility audits", "Edge caching"],
+    },
+  },
+  {
+    slug: "release-go-no-go",
+    title: "Release readiness check",
+    category: "Meetings",
+    payload: {
+      question: "Are all launch checks green to ship v2.4 today?",
+      type: "SINGLE",
+      options: ["Go for launch", "Hold — open blocker", "Need sign-off review"],
+    },
+  },
+  {
+    slug: "conference-keynote-qa",
+    title: "Keynote Q&A topic vote",
+    category: "Events",
+    payload: {
+      question: "Which topic should the speaker cover first in Q&A?",
+      type: "SINGLE",
+      options: ["Architecture lessons", "Team scaling", "2027 roadmap", "Open Q&A"],
+    },
+  },
+  {
+    slug: "offsite-destination-rank",
+    title: "Offsite destination",
+    category: "Events",
+    payload: {
+      question: "Rank your top choices for our annual team offsite",
+      type: "RANKED",
+      options: ["Lisbon", "Kyoto", "Vancouver", "Reykjavik"],
     },
   },
 ] as const;

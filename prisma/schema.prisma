@@ -61,6 +61,7 @@ model User {
   polls         Poll[]
   votes         Vote[]
   auditLogs     AuditLog[]
+  templates     Template[]
 }
 
 model Account {
@@ -114,6 +115,7 @@ model Poll {
   status             PollStatus        @default(OPEN)
   resultsVisibility  ResultsVisibility @default(ALWAYS)
   requireLogin       Boolean           @default(false)
+  publicVotes        Boolean           @default(false)
   allowAnonymousName Boolean           @default(false)
   opensAt            DateTime?         @db.Timestamptz
   closesAt           DateTime?         @db.Timestamptz
@@ -210,11 +212,16 @@ model Report {
 model Template {
   id        String   @id @default(cuid())
   slug      String   @unique
+  ownerId   String?
+  owner     User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   title     String
   category  String
   payload   Json
   isPublic  Boolean  @default(true)
   createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([ownerId, createdAt])
+  @@index([isPublic, category])
 }
 
 model IdempotencyKey {
