@@ -111,6 +111,18 @@ export async function getPollByIdWithOptions(id: string): Promise<PollWithOption
   });
 }
 
+export async function getPollByIdOrCodeWithOptions(
+  idOrCode: string,
+): Promise<PollWithOptions | null> {
+  return db.poll.findFirst({
+    where: {
+      OR: [{ id: idOrCode }, { code: idOrCode }],
+      deletedAt: null,
+    },
+    select: pollWithOptionsSelect,
+  });
+}
+
 export async function listPollsByOwner(params: {
   ownerId: string;
   limit?: number;

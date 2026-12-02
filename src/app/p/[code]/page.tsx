@@ -1,5 +1,8 @@
+import { cache } from "react";
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { env } from "@/config/env";
 import { auth } from "@/lib/auth";
 import { AppError } from "@/lib/errors";
 import {
@@ -7,10 +10,76 @@ import {
   VOTER_COOKIE_NAME,
   type Viewer,
 } from "@/lib/http";
+import { getPollByCodeWithOptions } from "@/modules/polls/repo";
+import { canSeeResults, computeEffectiveStatus } from "@/modules/polls/visibility";
+import { sanitizeImageText } from "@/modules/share/image-text";
 import { PollVoteView } from "@/modules/votes/components/PollVoteView";
 import { voteService } from "@/modules/votes/service";
 
 export const dynamic = "force-dynamic";
+
+const getCachedPollByCode = cache(async (code: string) => {
+  return getPollByCodeWithOptions(code);
+});
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ code: string }>;
+}): Promise<Metadata> {
+  const { code } = await params;
+  const poll = await getCachedPollByCode(code);
+
+  if (!poll) {
+    return {
+      title: "Poll not found — PollPulse",
+    };
+  }
+
+  const now = new Date();
+  const status = computeEffectiveStatus(poll, now);
+  const visibility = canSeeResults(poll, { hasVoted: false, isOwner: false }, now);
+
+  const safeTitle = sanitizeImageText(poll.question, 90, "PollPulse Poll");
+  const canonicalUrl = `${env.APP_URL}/p/${poll.code}`;
+  const ogImageUrl = `${env.APP_URL}/p/${poll.code}/opengraph-image?v=${poll.version}`;
+
+  const statusText = status === "CLOSED" ? "Closed" : "Vote now";
+  const safeDesc = poll.description
+    ? sanitizeImageText(poll.description, 160, "Vote in real time on PollPulse.")
+    : visibility.allowed
+      ? `${poll.totalVotes} ${poll.totalVotes === 1 ? "vote" : "votes"} · ${statusText} on PollPulse.`
+      : `${poll.options.length} options · ${statusText} on PollPulse.`;
+
+  return {
+    title: `${safeTitle} — PollPulse`,
+    description: safeDesc,
+    alternates: {
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title: safeTitle,
+      description: safeDesc,
+      url: canonicalUrl,
+      type: "website",
+      siteName: "PollPulse",
+      images: [
+        {
+          url: ogImageUrl,
+          width: 1200,
+          height: 630,
+          alt: safeTitle,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: safeTitle,
+      description: safeDesc,
+      images: [ogImageUrl],
+    },
+  };
+}
 
 export default async function PollVotePage({
   params,
@@ -18,8 +87,15 @@ export default async function PollVotePage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  const session = await auth();
-  const cookieStore = await cookies();
+  const [pollRecord, session, cookieStore] = await Promise.all([
+    getCachedPollByCode(code),
+    auth(),
+    cookies(),
+  ]);
+
+  if (!pollRecord) {
+    notFound();
+  }
 
   let viewer: Viewer = { kind: "anonymous", voterId: "ssr-anonymous" };
   if (session?.user?.id) {

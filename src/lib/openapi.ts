@@ -513,6 +513,31 @@ registerRoute({
   },
 });
 
+registerRoute({
+  method: "get",
+  path: "/api/v1/polls/{id}/card",
+  summary: "Render shareable PNG or SVG result card",
+  tags: ["Share"],
+  request: {
+    params: IdOrCodeParamSchema,
+    query: z.object({
+      format: z.enum(["png", "svg"]).default("png"),
+      ratio: z.enum(["1:1", "9:16", "16:9"]).default("16:9"),
+    }),
+  },
+  responses: {
+    200: {
+      description: "Rendered result card image",
+      content: {
+        "image/png": { schema: z.string() },
+        "image/svg+xml": { schema: z.string() },
+      },
+    },
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({
