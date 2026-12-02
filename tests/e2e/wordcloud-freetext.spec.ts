@@ -6,7 +6,7 @@ test.describe("Feature 14 — Word cloud & Free-text polls", () => {
   }) => {
     await page.goto("/");
     await page.getByLabel("Question").fill("Word Cloud E2E: Favorite Tech?");
-    await page.getByRole("button", { name: "Word cloud" }).click();
+    await page.getByRole("button", { name: "Word cloud", exact: true }).click();
     await page.getByRole("button", { name: "Create Poll" }).click();
 
     await expect(page).toHaveURL(/\/p\/([1-9A-HJ-NP-Za-km-z]{7})\/admin\?created=1/);
@@ -20,7 +20,7 @@ test.describe("Feature 14 — Word cloud & Free-text polls", () => {
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await input.fill("Postgres");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("button", { name: "Vote" }).click();
+    await page.getByRole("button", { name: "Vote", exact: true }).click();
 
     await expect(page.getByRole("img", { name: /Word cloud of 2 terms/i })).toBeVisible();
     await page.getByRole("button", { name: "Table view" }).click();
@@ -47,7 +47,7 @@ test.describe("Feature 14 — Word cloud & Free-text polls", () => {
     await page
       .getByPlaceholder(/Share your response/i)
       .fill("More automated Playwright coverage!");
-    await page.getByRole("button", { name: "Vote" }).click();
+    await page.getByRole("button", { name: "Vote", exact: true }).click();
 
     await expect(page.getByText("More automated Playwright coverage!")).toBeVisible();
     const upvoteBtn = page.getByRole("button", { name: /Upvote answer/i });
