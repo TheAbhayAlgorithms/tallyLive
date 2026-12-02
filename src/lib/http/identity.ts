@@ -16,12 +16,19 @@ export interface ResolvedIdentity {
   cookieToSet: string | null;
 }
 
-function signVoterToken(token: string): string {
+function signVoterToken(token: string, secret: string = env.VOTER_COOKIE_SECRET): string {
   return crypto
-    .createHmac("sha256", env.VOTER_COOKIE_SECRET)
+    .createHmac("sha256", secret)
     .update(`voter:${token}`)
     .digest("base64url")
     .slice(0, 22);
+}
+
+function matchesSignature(token: string, sig: string, secret: string): boolean {
+  const expected = signVoterToken(token, secret);
+  const sigBuf = Buffer.from(sig, "utf8");
+  const expBuf = Buffer.from(expected, "utf8");
+  return sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
 }
 
 export function verifySignedVoterCookie(cookieValue: string): string | null {
@@ -30,13 +37,19 @@ export function verifySignedVoterCookie(cookieValue: string): string | null {
   const [token, sig] = parts;
   if (!token || !sig) return null;
 
-  const expected = signVoterToken(token);
-  const sigBuf = Buffer.from(sig, "utf8");
-  const expBuf = Buffer.from(expected, "utf8");
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
+  if (matchesSignature(token, sig, env.VOTER_COOKIE_SECRET)) {
+    return token;
   }
-  return token;
+
+  // Dual-key support for zero-downtime secret rotation
+  if (
+    env.VOTER_COOKIE_SECRET_PREVIOUS.length >= 16 &&
+    matchesSignature(token, sig, env.VOTER_COOKIE_SECRET_PREVIOUS)
+  ) {
+    return token;
+  }
+
+  return null;
 }
 
 export function createSignedVoterCookie(): { token: string; signedValue: string } {
@@ -87,7 +100,7 @@ export function attachVoterCookie(res: Response | NextResponse, signedValue: str
     res.cookies.set(VOTER_COOKIE_NAME, signedValue, {
       httpOnly: true,
       sameSite: "lax",
-      secure: env.NODE_ENV === "production",
+      secure: env.APP_URL.startsWith("https://"),
       path: "/",
       maxAge: ONE_YEAR_SECONDS,
     });

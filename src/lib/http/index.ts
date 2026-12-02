@@ -1,13 +1,16 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import type { z } from "zod";
+import { env } from "@/config/env";
 import {
   AppError,
   badRequest,
+  forbidden,
   payloadTooLarge,
   toProblemJson,
   unsupportedMediaType,
 } from "@/lib/errors";
+import { logger } from "@/lib/logger";
 import { attachVoterCookie, resolveIdentity, type Viewer } from "./identity";
 import { applyRateLimitHeaders, type RateLimitResult } from "./ratelimit";
 
@@ -42,15 +45,66 @@ export function getRequestId(req: NextRequest): string {
   return crypto.randomUUID();
 }
 
+/**
+ * Proxy-safe client IP resolution:
+ * Only trusts up to TRUSTED_PROXY_COUNT hops from the right of X-Forwarded-For
+ * to prevent clients from spoofing arbitrary left-most IPs.
+ */
 export function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
+  const trustedHops = env.TRUSTED_PROXY_COUNT;
+  if (trustedHops > 0) {
+    const forwarded = req.headers.get("x-forwarded-for");
+    if (forwarded) {
+      const parts = forwarded
+        .split(",")
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0);
+      if (parts.length > 0) {
+        const index = Math.max(0, parts.length - trustedHops);
+        const picked = parts[index];
+        if (picked) return picked;
+      }
+    }
   }
   const realIp = req.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;
   return "127.0.0.1";
+}
+
+/**
+ * Daily-rotating salted HMAC-SHA256 hash so raw IPs never hit Redis/DB keys or logs.
+ */
+export function hashIpAddress(ip: string, date: Date = new Date()): string {
+  const daySalt = date.toISOString().slice(0, 10);
+  return crypto
+    .createHmac("sha256", `${env.VOTER_COOKIE_SECRET}:${daySalt}`)
+    .update(ip)
+    .digest("hex")
+    .slice(0, 24);
+}
+
+const SAFE_CSRF_FETCH_SITES = new Set(["same-origin", "same-site", "none"]);
+
+function assertSameOriginCsrf(req: NextRequest): void {
+  const secFetchSite = req.headers.get("sec-fetch-site")?.toLowerCase().trim();
+  if (secFetchSite && !SAFE_CSRF_FETCH_SITES.has(secFetchSite)) {
+    throw forbidden("Cross-site state-changing request rejected");
+  }
+
+  const origin = req.headers.get("origin")?.trim();
+  if (origin) {
+    let originHost: string;
+    try {
+      originHost = new URL(origin).origin;
+    } catch {
+      throw forbidden("Invalid Origin header");
+    }
+    const appOrigin = new URL(env.APP_URL).origin;
+    const reqOrigin = req.nextUrl?.origin;
+    if (originHost !== appOrigin && originHost !== reqOrigin) {
+      throw forbidden("Cross-origin state-changing request rejected");
+    }
+  }
 }
 
 export function ok<TData, TMeta = Record<string, unknown>>(
@@ -161,6 +215,10 @@ export function withHandler<TParams = Record<string, string>>(handler: RouteHand
     };
 
     try {
+      if (BODY_METHODS.has(req.method) || req.method === "DELETE") {
+        assertSameOriginCsrf(req);
+      }
+
       if (BODY_METHODS.has(req.method)) {
         const contentType = req.headers.get("content-type")?.toLowerCase() ?? "";
         const hasBody =
@@ -196,17 +254,14 @@ export function withHandler<TParams = Record<string, string>>(handler: RouteHand
       const payload = toProblemJson(err, requestId);
 
       if (payload.status >= 500) {
-        console.error(
-          JSON.stringify({
-            level: "error",
-            requestId,
-            method: req.method,
-            path: req.nextUrl.pathname,
-            status: payload.status,
-            code: payload.code,
-            error: err instanceof Error ? err.message : String(err),
-          }),
-        );
+        logger.error({
+          requestId,
+          method: req.method,
+          path: req.nextUrl.pathname,
+          status: payload.status,
+          code: payload.code,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
 
       const res = problem(err, requestId, ctx.rateLimit);
