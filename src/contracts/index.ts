@@ -73,11 +73,13 @@ export {
   PresenceEventSchema,
   ResultsEventSchema,
   RoundEventSchema,
+  SetEventSchema,
   SseEventSchema,
   StatusEventSchema,
   type PresenceEvent,
   type ResultsEvent,
   type RoundEvent,
+  type SetEvent,
   type SseEvent,
   type StatusEvent,
 } from "@/modules/realtime/schema";

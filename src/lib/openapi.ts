@@ -597,6 +597,93 @@ registerRoute({
   },
 });
 
+registerRoute({
+  method: "get",
+  path: "/api/v1/sets",
+  summary: "List my presenter poll sets",
+  tags: ["Presenter"],
+  responses: {
+    200: {
+      description: "Poll sets owned by viewer",
+      content: { "application/json": { schema: z.object({ data: z.array(z.record(z.unknown())) }) } },
+    },
+    401: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/sets",
+  summary: "Create an ordered poll set for presenter mode",
+  tags: ["Presenter"],
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({
+            title: z.string().min(2).max(120),
+            pollIds: z.array(z.string()).min(1).max(30),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Created poll set",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    401: ProblemResponse,
+    422: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/v1/sets/{id}",
+  summary: "Get poll set details and ordered polls",
+  tags: ["Presenter"],
+  request: { params: IdOrCodeParamSchema },
+  responses: {
+    200: {
+      description: "Poll set details",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    404: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/sets/{id}/advance",
+  summary: "Advance a poll set and broadcast a set SSE event",
+  tags: ["Presenter"],
+  request: {
+    params: IdOrCodeParamSchema,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({
+            currentPollId: z.string(),
+            targetPollId: z.string(),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Poll set advanced",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({

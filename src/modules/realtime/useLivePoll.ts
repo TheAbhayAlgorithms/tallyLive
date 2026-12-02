@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { PollStatus, ResultsSnapshot } from "@/contracts";
+import type { PollStatus, ResultsSnapshot, SetEvent } from "@/contracts";
 
 export type LiveConnectionState = "live" | "reconnecting" | "offline";
 
 export interface UseLivePollOptions {
   initialStatus?: PollStatus;
   enabled?: boolean;
+  onSetEvent?: (payload: SetEvent["payload"]) => void;
 }
 
 export interface UseLivePollResult {
@@ -50,6 +51,8 @@ export function useLivePoll(
   const latestVersionRef = React.useRef<number>(initialSnapshot?.version ?? 0);
   const etagRef = React.useRef<string | null>(null);
   const sseFailureCountRef = React.useRef<number>(0);
+  const onSetEventRef = React.useRef(options?.onSetEvent);
+  onSetEventRef.current = options?.onSetEvent;
 
   const applySnapshot = React.useCallback(
     (next: ResultsSnapshot) => {
@@ -166,6 +169,16 @@ export function useLivePoll(
           if (payload.status === "CLOSED") {
             stopStream();
           }
+        } catch {
+          // Ignore malformed event
+        }
+      });
+
+      es.addEventListener("set", (evt: MessageEvent<string>) => {
+        if (disposed) return;
+        try {
+          const payload = JSON.parse(evt.data) as SetEvent["payload"];
+          onSetEventRef.current?.(payload);
         } catch {
           // Ignore malformed event
         }

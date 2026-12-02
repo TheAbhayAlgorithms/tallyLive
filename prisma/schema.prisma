@@ -62,6 +62,7 @@ model User {
   votes         Vote[]
   auditLogs     AuditLog[]
   templates     Template[]
+  pollSets      PollSet[]
 }
 
 model Account {
@@ -245,4 +246,16 @@ model AuditLog {
   createdAt DateTime @default(now()) @db.Timestamptz
 
   @@index([pollId, createdAt])
+}
+
+model PollSet {
+  id        String   @id @default(cuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title     String   @db.VarChar(120)
+  pollIds   String[]
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @updatedAt @db.Timestamptz
+
+  @@index([ownerId, createdAt])
 }

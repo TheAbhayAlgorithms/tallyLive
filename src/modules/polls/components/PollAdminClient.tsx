@@ -16,6 +16,7 @@ import {
   Edit3,
   ExternalLink,
   Lock,
+  Monitor,
   Plus,
   PlusCircle,
   RotateCcw,
@@ -845,6 +846,13 @@ export function PollAdminClient(props: PollAdminInitialProps) {
                 Lifecycle Controls
               </h2>
               <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/p/${props.code}/present${adminInfo?.adminKey ? `#key=${adminInfo.adminKey}` : ""}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800"
+                >
+                  <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Present</span>
+                </Link>
                 {props.isSessionOwner && (
                   <button
                     type="button"

@@ -14,11 +14,20 @@ import {
 import type { PollType, ResultsSnapshot } from "@/contracts";
 import { computeLargestRemainderPercentages } from "@/modules/votes/rounding";
 
+export type ResultsBarsSize = "default" | "presenter";
+export type PresenterStageTheme = "dark" | "light" | "high-contrast";
+
 export interface ResultsBarsProps {
   snapshot: ResultsSnapshot;
   pollType?: PollType;
   viewerChoice?: string[];
   animate?: boolean;
+  size?: ResultsBarsSize;
+  stageTheme?: PresenterStageTheme;
+  externalSortByVotes?: boolean;
+  onSortChange?: (sortByVotes: boolean) => void;
+  revealKey?: number;
+  hideHeader?: boolean;
 }
 
 interface AnimatedNumberProps {
@@ -73,7 +82,56 @@ interface ResultBarRowProps {
   isViewerChoice: boolean;
   animate: boolean;
   reducedMotion: boolean;
+  isPresenter: boolean;
+  isDense: boolean;
+  stageTheme: PresenterStageTheme;
+  zeroMask: boolean;
 }
+
+const STAGE_ROW_STYLES: Record<
+  PresenterStageTheme,
+  {
+    base: string;
+    leader: string;
+    eliminated: string;
+    label: string;
+    count: string;
+    track: string;
+    bar: string;
+    leaderBar: string;
+  }
+> = {
+  dark: {
+    base: "border-slate-800 bg-slate-900/90",
+    leader: "border-indigo-400 bg-indigo-950/60",
+    eliminated: "border-slate-800 bg-slate-900/40 opacity-60",
+    label: "text-white",
+    count: "text-slate-200",
+    track: "bg-slate-800",
+    bar: "bg-slate-400",
+    leaderBar: "bg-indigo-500",
+  },
+  light: {
+    base: "border-slate-200 bg-white",
+    leader: "border-indigo-500 bg-indigo-50",
+    eliminated: "border-slate-200 bg-slate-50 opacity-60",
+    label: "text-slate-950",
+    count: "text-slate-800",
+    track: "bg-slate-200",
+    bar: "bg-slate-600",
+    leaderBar: "bg-indigo-700",
+  },
+  "high-contrast": {
+    base: "border-white/70 bg-black",
+    leader: "border-amber-300 bg-black ring-2 ring-amber-300",
+    eliminated: "border-white/30 bg-black opacity-60",
+    label: "text-white",
+    count: "text-amber-200",
+    track: "bg-neutral-800",
+    bar: "bg-white",
+    leaderBar: "bg-amber-300",
+  },
+};
 
 const ResultBarRow = React.memo(function ResultBarRow({
   label,
@@ -86,8 +144,86 @@ const ResultBarRow = React.memo(function ResultBarRow({
   isViewerChoice,
   animate,
   reducedMotion,
+  isPresenter,
+  isDense,
+  stageTheme,
+  zeroMask,
 }: ResultBarRowProps) {
   const shouldAnimate = animate && !reducedMotion;
+  const effectivePercent = zeroMask ? 0 : Math.min(100, Math.max(0, percent));
+  const effectiveCount = zeroMask ? 0 : count;
+
+  if (isPresenter) {
+    const palette = STAGE_ROW_STYLES[stageTheme];
+    const rowTone = isEliminated
+      ? palette.eliminated
+      : isLeader
+        ? palette.leader
+        : palette.base;
+
+    return (
+      <motion.div
+        layout={shouldAnimate}
+        transition={shouldAnimate ? { type: "spring", stiffness: 120, damping: 20 } : { duration: 0 }}
+        className={`rounded-xl border transition-colors ${
+          isDense ? "space-y-0.5 px-3 py-1.5" : "space-y-2 px-4 py-3"
+        } ${rowTone}`}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              className={`truncate font-bold leading-tight ${palette.label} ${
+                isDense
+                  ? "text-[clamp(0.9rem,1.25vw,1.25rem)]"
+                  : "text-[clamp(1.05rem,1.65vw,1.6rem)]"
+              }`}
+            >
+              {label}
+            </span>
+            {isLeader && !isEliminated && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+                {isTied ? "Tied for first" : "Leading"}
+              </span>
+            )}
+          </div>
+
+          <span
+            className={`shrink-0 font-mono font-bold tabular-nums ${palette.count} ${
+              isDense
+                ? "text-[clamp(0.85rem,1.15vw,1.15rem)]"
+                : "text-[clamp(1rem,1.45vw,1.4rem)]"
+            }`}
+          >
+            <AnimatedNumber value={effectiveCount} animate={animate} /> ({zeroMask ? 0 : percent}%)
+          </span>
+        </div>
+
+        <div
+          role="meter"
+          aria-label={label}
+          aria-valuenow={zeroMask ? 0 : percent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuetext={`${effectiveCount} votes, ${zeroMask ? 0 : percent}%`}
+          className={`w-full overflow-hidden rounded-full ${isDense ? "h-2.5" : "h-3.5"} ${palette.track}`}
+        >
+          <motion.div
+            className={`h-full rounded-full ${
+              isEliminated ? "bg-slate-500" : isLeader ? palette.leaderBar : palette.bar
+            }`}
+            initial={false}
+            animate={{ width: `${effectivePercent}%` }}
+            transition={
+              shouldAnimate
+                ? { type: "spring", stiffness: 120, damping: 20 }
+                : { duration: 0 }
+            }
+          />
+        </div>
+      </motion.div>
+    );
+  }
 
   return (
     <motion.div
@@ -126,17 +262,17 @@ const ResultBarRow = React.memo(function ResultBarRow({
         </div>
 
         <span className="shrink-0 font-mono text-xs font-semibold text-slate-700 tabular-nums dark:text-slate-300">
-          <AnimatedNumber value={count} animate={animate} /> ({percent}%)
+          <AnimatedNumber value={effectiveCount} animate={animate} /> ({zeroMask ? 0 : percent}%)
         </span>
       </div>
 
       <div
         role="meter"
         aria-label={label}
-        aria-valuenow={percent}
+        aria-valuenow={zeroMask ? 0 : percent}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuetext={`${count} votes, ${percent}%`}
+        aria-valuetext={`${effectiveCount} votes, ${zeroMask ? 0 : percent}%`}
         className="h-3 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
       >
         <motion.div
@@ -144,7 +280,7 @@ const ResultBarRow = React.memo(function ResultBarRow({
             isEliminated ? "bg-slate-400" : isLeader ? "bg-indigo-700" : "bg-slate-600"
           }`}
           initial={false}
-          animate={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+          animate={{ width: `${effectivePercent}%` }}
           transition={
             shouldAnimate
               ? { type: "spring", stiffness: 120, damping: 20 }
@@ -161,23 +297,46 @@ export function ResultsBars({
   pollType,
   viewerChoice = [],
   animate = true,
+  size = "default",
+  stageTheme = "dark",
+  externalSortByVotes,
+  onSortChange,
+  revealKey = 0,
+  hideHeader = false,
 }: ResultsBarsProps) {
   const reducedMotion = Boolean(useReducedMotion());
+  const isPresenter = size === "presenter";
   const effectiveType = pollType ?? snapshot.pollType ?? "SINGLE";
   const rankedRounds = snapshot.rankedRounds;
   const hasRankedRounds = effectiveType === "RANKED" && Boolean(rankedRounds && rankedRounds.length > 0);
 
-  const [sortByVotes, setSortByVotes] = React.useState(snapshot.status === "CLOSED");
+  const [internalSortByVotes, setInternalSortByVotes] = React.useState(
+    snapshot.status === "CLOSED",
+  );
+  const sortByVotes = externalSortByVotes ?? internalSortByVotes;
   const [selectedRoundIdx, setSelectedRoundIdx] = React.useState<number | null>(null);
   const [explainerOpen, setExplainerOpen] = React.useState(false);
   const [announcement, setAnnouncement] = React.useState("");
+  const [zeroMask, setZeroMask] = React.useState(false);
   const lastAnnouncedAtRef = React.useRef<number>(0);
 
   React.useEffect(() => {
     if (snapshot.status === "CLOSED") {
-      setSortByVotes(true);
+      setInternalSortByVotes(true);
     }
   }, [snapshot.status]);
+
+  React.useEffect(() => {
+    if (revealKey <= 0 || reducedMotion || !animate) {
+      setZeroMask(false);
+      return;
+    }
+    setZeroMask(true);
+    const id = requestAnimationFrame(() => {
+      setZeroMask(false);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [revealKey, reducedMotion, animate]);
 
   const activeRoundIdx = React.useMemo(() => {
     if (!rankedRounds || rankedRounds.length === 0) return 0;
@@ -288,35 +447,50 @@ export function ResultsBars({
     ? snapshot.options.find((o) => o.id === eliminatedThisRoundId)?.label
     : null;
 
-  return (
-    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Results</h2>
-            {effectiveType === "MULTIPLE" && (
-              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200">
-                Percent of voters
-              </span>
-            )}
-          </div>
-          <p className="text-sm font-medium text-slate-600 tabular-nums dark:text-slate-400">
-            <AnimatedNumber value={snapshot.totalVotes} animate={animate} />{" "}
-            {snapshot.totalVotes === 1 ? "vote" : "votes"}
-            {effectiveType === "MULTIPLE" && " · Share of voters who selected each option"}
-          </p>
-        </div>
+  const isDense = isPresenter && orderedOptions.length >= 7;
+  const containerClass = isPresenter
+    ? isDense
+      ? "space-y-1.5"
+      : "space-y-2.5"
+    : "space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:p-6";
 
-        <button
-          type="button"
-          onClick={() => setSortByVotes((prev) => !prev)}
-          aria-pressed={sortByVotes}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-        >
-          <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{sortByVotes ? "Sort by votes" : "Original order"}</span>
-        </button>
-      </div>
+  const handleToggleSort = () => {
+    const next = !sortByVotes;
+    setInternalSortByVotes(next);
+    onSortChange?.(next);
+  };
+
+  return (
+    <section className={containerClass}>
+      {!hideHeader && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Results</h2>
+              {effectiveType === "MULTIPLE" && (
+                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200">
+                  Percent of voters
+                </span>
+              )}
+            </div>
+            <p className="text-sm font-medium text-slate-600 tabular-nums dark:text-slate-400">
+              <AnimatedNumber value={snapshot.totalVotes} animate={animate} />{" "}
+              {snapshot.totalVotes === 1 ? "vote" : "votes"}
+              {effectiveType === "MULTIPLE" && " · Share of voters who selected each option"}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleToggleSort}
+            aria-pressed={sortByVotes}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          >
+            <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{sortByVotes ? "Sort by votes" : "Original order"}</span>
+          </button>
+        </div>
+      )}
 
       {/* IRV round-by-round scrubber & winner banner */}
       {hasRankedRounds && rankedRounds && currentRound && (
@@ -424,7 +598,7 @@ export function ResultsBars({
         </p>
       )}
 
-      <div className="space-y-2.5">
+      <div className={isDense ? "space-y-1" : "space-y-2.5"}>
         {orderedOptions.map((opt) => {
           const eliminatedInRound = eliminatedRoundById.get(opt.id);
           const isEliminated = eliminatedInRound !== undefined;
@@ -446,6 +620,10 @@ export function ResultsBars({
               isViewerChoice={viewerChoice.includes(opt.id)}
               animate={animate}
               reducedMotion={reducedMotion}
+              isPresenter={isPresenter}
+              isDense={isDense}
+              stageTheme={stageTheme}
+              zeroMask={zeroMask}
             />
           );
         })}

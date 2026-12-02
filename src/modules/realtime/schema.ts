@@ -47,11 +47,24 @@ export const RoundEventSchema = BaseSseEventSchema.extend({
 
 export type RoundEvent = z.infer<typeof RoundEventSchema>;
 
+export const SetEventSchema = BaseSseEventSchema.extend({
+  type: z.literal("set"),
+  payload: z.object({
+    setId: z.string().min(1),
+    pollId: PollIdSchema,
+    pollCode: z.string().min(1),
+    index: z.number().int().nonnegative(),
+  }),
+});
+
+export type SetEvent = z.infer<typeof SetEventSchema>;
+
 export const SseEventSchema = z.discriminatedUnion("type", [
   ResultsEventSchema,
   StatusEventSchema,
   PresenceEventSchema,
   RoundEventSchema,
+  SetEventSchema,
 ]);
 
 export type SseEvent = z.infer<typeof SseEventSchema>;
