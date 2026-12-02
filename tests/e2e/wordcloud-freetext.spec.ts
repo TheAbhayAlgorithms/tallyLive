@@ -6,7 +6,7 @@ test.describe("Feature 14 — Word cloud & Free-text polls", () => {
   }) => {
     await page.goto("/");
     await page.getByLabel("Question").fill("Word Cloud E2E: Favorite Tech?");
-    await page.getByRole("button", { name: "Word cloud", exact: true }).click();
+    await page.getByRole("radio", { name: "Word cloud" }).click();
     await page.getByRole("button", { name: "Create Poll" }).click();
 
     await expect(page).toHaveURL(/\/p\/([1-9A-HJ-NP-Za-km-z]{7})\/admin\?created=1/);
@@ -34,7 +34,7 @@ test.describe("Feature 14 — Word cloud & Free-text polls", () => {
   }) => {
     await page.goto("/");
     await page.getByLabel("Question").fill("Free Text E2E: Retro thoughts?");
-    await page.getByRole("button", { name: "Free text" }).click();
+    await page.getByRole("radio", { name: "Free text" }).click();
     await page.getByLabel("Allow voters to upvote answers").check();
     await page.getByRole("button", { name: "Create Poll" }).click();
 
