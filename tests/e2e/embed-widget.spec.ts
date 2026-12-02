@@ -33,8 +33,8 @@ test.describe("Feature 16 — Embeddable widget", () => {
     await page.getByRole("button", { name: "Save embed settings" }).click();
     await expect(page.getByText("Embed settings saved.")).toBeVisible();
 
-    // 4. Host an iframe embed on a blank host page and listen to postMessage events
-    await page.goto("about:blank");
+    // 4. Host an iframe embed on a host page and listen to postMessage events
+    await page.goto("/join");
     await page.evaluate((pollCode) => {
       const events: Array<{ type: string }> = [];
       (window as unknown as { __events: Array<{ type: string }> }).__events = events;
@@ -45,7 +45,7 @@ test.describe("Feature 16 — Embeddable widget", () => {
       });
       const iframe = document.createElement("iframe");
       iframe.id = "poll-frame";
-      iframe.src = `http://localhost:3000/embed/${pollCode}?theme=light&results=1`;
+      iframe.src = `/embed/${pollCode}?theme=light&results=1`;
       iframe.style.width = "100%";
       iframe.style.height = "340px";
       iframe.style.border = "0";
