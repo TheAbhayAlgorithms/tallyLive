@@ -12,6 +12,12 @@ import {
   runWithIdempotency,
   withHandler,
 } from "@/lib/http";
+import {
+  extractCountryHeader,
+  parseBrowserFamily,
+  parseDeviceClass,
+  resolveReferrerSource,
+} from "@/modules/insights/meta";
 import { voteService } from "@/modules/votes/service";
 
 export const POST = withHandler<{ id: string }>(async (req, { params, ctx }) => {
@@ -56,6 +62,16 @@ export const POST = withHandler<{ id: string }>(async (req, { params, ctx }) => 
   }
   const input = CastVoteInputSchema.parse(parsedJson);
 
+  const userAgent = req.headers.get("user-agent") ?? "unknown";
+  const shareParam = req.nextUrl.searchParams.get("s");
+  const country = extractCountryHeader(req.headers);
+  const deviceClass = parseDeviceClass(userAgent);
+  const browserFamily = parseBrowserFamily(userAgent);
+  const referrerSource = resolveReferrerSource(
+    shareParam,
+    req.headers.get("referer"),
+  );
+
   const result = await runWithIdempotency({
     key: idempotencyKey,
     scope: `vote:${id}:${voterKey}`,
@@ -63,9 +79,13 @@ export const POST = withHandler<{ id: string }>(async (req, { params, ctx }) => 
     execute: async () => {
       const receipt = await voteService.castVote(id, input, ctx.viewer, {
         ip,
-        userAgent: req.headers.get("user-agent") ?? "unknown",
+        userAgent,
         requestId: ctx.requestId,
         receivedAt,
+        country,
+        deviceClass,
+        browserFamily,
+        referrerSource,
       });
       return { status: 201, body: receipt };
     },

@@ -586,7 +586,16 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
       idOrCode: string,
       rawInput: unknown,
       viewer: Viewer,
-      requestMeta: { ip: string; userAgent: string; requestId: string; receivedAt?: Date },
+      requestMeta: {
+        ip: string;
+        userAgent: string;
+        requestId: string;
+        receivedAt?: Date;
+        country?: string | null;
+        deviceClass?: string | null;
+        browserFamily?: string | null;
+        referrerSource?: string | null;
+      },
     ): Promise<CastVoteResult> {
       const input = CastVoteInputSchema.parse(rawInput);
       const now = new Date();
@@ -687,6 +696,10 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
               userId: viewer.kind === "user" ? viewer.userId : null,
               ipHash: hashIpDaily(requestMeta.ip),
               userAgentHash: hashUserAgentDaily(requestMeta.userAgent),
+              country: requestMeta.country ?? null,
+              deviceClass: requestMeta.deviceClass ?? null,
+              browserFamily: requestMeta.browserFamily ?? null,
+              referrerSource: requestMeta.referrerSource ?? null,
               choices: {
                 create: choices.map((c) => ({
                   optionId: c.optionId ?? null,

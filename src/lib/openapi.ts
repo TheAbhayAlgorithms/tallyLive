@@ -874,6 +874,21 @@ registerRoute({
   },
 });
 
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls/{id}/view",
+  summary: "Record an anonymous unique page view via Redis HyperLogLog",
+  tags: ["Insights"],
+  request: { params: IdOrCodeParamSchema },
+  responses: {
+    200: {
+      description: "View recorded (or skipped for DNT/GPC)",
+      content: { "application/json": { schema: z.object({ data: z.object({ counted: z.boolean() }) }) } },
+    },
+    404: ProblemResponse,
+  },
+});
+
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({

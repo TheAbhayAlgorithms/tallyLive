@@ -1,15 +1,35 @@
 import { z } from "zod";
-import { forbidden, notImplemented } from "@/lib/errors";
+import { IsoDateSchema } from "@/contracts";
+import { forbidden } from "@/lib/errors";
 import { parseQuery, withHandler } from "@/lib/http";
+import { getPollInsights } from "@/modules/insights/service";
 
 const InsightsQuerySchema = z.object({
   granularity: z.enum(["minute", "hour", "day"]).default("hour"),
+  from: IsoDateSchema.optional(),
+  to: IsoDateSchema.optional(),
 });
 
-export const GET = withHandler<{ id: string }>(async (req, { ctx }) => {
+export const GET = withHandler<{ id: string }>(async (req, { params, ctx }) => {
   if (ctx.viewer.kind !== "user" && !ctx.adminKey) {
     throw forbidden("Owner session or X-Admin-Key is required");
   }
-  parseQuery(req.url, InsightsQuerySchema);
-  throw notImplemented("GET /api/v1/polls/{id}/insights will be implemented in Feature 19");
+  const { id } = await params;
+  const { granularity, from, to } = parseQuery(req.url, InsightsQuerySchema);
+  const insights = await getPollInsights({
+    idOrCode: id,
+    granularity,
+    from,
+    to,
+    viewer: ctx.viewer,
+    adminKey: ctx.adminKey,
+  });
+
+  return {
+    data: insights,
+    headers: {
+      "Cache-Control": "private, max-age=10",
+      "X-Results-Scope": "owner",
+    },
+  };
 });
