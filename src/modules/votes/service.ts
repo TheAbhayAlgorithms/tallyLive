@@ -24,6 +24,7 @@ import type { Viewer } from "@/lib/http";
 import { getRealtimeAdapter, type RealtimeAdapter } from "@/lib/realtime";
 import { redis, redisStore } from "@/lib/redis";
 import { requireOwnerOrAdminKey } from "@/modules/auth/guards";
+import { recordVoteAnomalySignal } from "@/modules/moderation/anomaly";
 import { checkText } from "@/modules/moderation/filter";
 import type { PollWithOptions } from "@/modules/polls/repo";
 import { canSeeResults, computeEffectiveStatus } from "@/modules/polls/visibility";
@@ -433,8 +434,8 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
       if (!record) {
         throw notFound("Poll not found", "POLL_NOT_FOUND");
       }
-      if (record.deletedAt) {
-        throw gone("Poll has been deleted");
+      if (record.deletedAt || record.isBlocked) {
+        throw gone("This poll is unavailable");
       }
 
       const now = new Date();
@@ -525,8 +526,8 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
       if (!record) {
         throw notFound("Poll not found", "POLL_NOT_FOUND");
       }
-      if (record.deletedAt) {
-        throw gone("Poll has been deleted");
+      if (record.deletedAt || record.isBlocked) {
+        throw gone("This poll is unavailable");
       }
 
       const now = new Date();
@@ -610,8 +611,11 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
           if (!poll) {
             throw notFound("Poll not found", "POLL_NOT_FOUND");
           }
-          if (poll.deletedAt) {
-            throw gone("Poll has been deleted");
+          if (poll.deletedAt || poll.isBlocked) {
+            throw gone("This poll is unavailable");
+          }
+          if (poll.bannedVoterIds.includes(storedVoterId)) {
+            throw forbidden("You are not permitted to vote in this poll");
           }
 
           // Late-vote grace: accept a vote if received before closesAt or within 2s grace
@@ -733,6 +737,13 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
       }
 
       const snapshot = await buildResultsSnapshotWithIrv(updatedPoll, now, storedVoterId);
+
+      // Record streaming ballot-stuffing anomaly signals (fail-open)
+      void recordVoteAnomalySignal({
+        pollId: updatedPoll.id,
+        ipHash: hashIpDaily(requestMeta.ip),
+        userAgentHash: hashUserAgentDaily(requestMeta.userAgent),
+      });
 
       // Update Redis sorted set words:{pollId} for WORDCLOUD polls (fail-open)
       if (updatedPoll.type === "WORDCLOUD") {

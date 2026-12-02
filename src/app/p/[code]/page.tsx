@@ -97,6 +97,19 @@ export default async function PollVotePage({
     notFound();
   }
 
+  if (pollRecord.isBlocked) {
+    return (
+      <main className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center px-4 text-center">
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+          This poll is unavailable
+        </h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          This poll has been removed for violating community guidelines.
+        </p>
+      </main>
+    );
+  }
+
   let viewer: Viewer = { kind: "anonymous", voterId: "ssr-anonymous" };
   if (session?.user?.id) {
     viewer = { kind: "user", userId: session.user.id };

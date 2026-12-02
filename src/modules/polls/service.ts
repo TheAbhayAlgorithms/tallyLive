@@ -207,6 +207,13 @@ export function createPollService(deps: PollServiceDeps = defaultDeps) {
 
       const ownerId = viewer.kind === "user" ? viewer.userId : null;
       if (ownerId) {
+        const userRecord = await db.user.findUnique({
+          where: { id: ownerId },
+          select: { isBanned: true },
+        });
+        if (userRecord?.isBanned) {
+          throw forbidden("Your account has been suspended from creating polls");
+        }
         const openCount = await deps.countOpenPollsByOwner(ownerId);
         if (openCount >= 20) {
           throw forbidden("You have reached the maximum of 20 open polls per account");
