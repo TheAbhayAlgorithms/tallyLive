@@ -123,6 +123,7 @@ export async function getVisibleWordChoicesForPoll(pollId: string) {
       isHidden: false,
       text: { not: null },
     },
+    orderBy: { id: "asc" },
     select: {
       text: true,
       normalizedText: true,
