@@ -5,6 +5,7 @@ export interface VoteChoiceInput {
   optionId?: string | null;
   rank?: number | null;
   text?: string | null;
+  normalizedText?: string | null;
 }
 
 export interface CastVoteRecordInput {
@@ -62,7 +63,8 @@ export async function insertVoteWithChoices(
             optionId: c.optionId ?? null,
             rank: c.rank ?? null,
             text: c.text ?? null,
-            normalizedText: c.text ? c.text.trim().toLowerCase() : null,
+            normalizedText:
+              c.normalizedText ?? (c.text ? c.text.trim().toLowerCase() : null),
           })),
         },
       },
@@ -112,4 +114,60 @@ export async function getRankedBallotsForPoll(pollId: string): Promise<string[][
         .filter((id): id is string => typeof id === "string" && id.length > 0),
     )
     .filter((ballot) => ballot.length > 0);
+}
+
+export async function getVisibleWordChoicesForPoll(pollId: string) {
+  return db.voteChoice.findMany({
+    where: {
+      vote: { pollId },
+      isHidden: false,
+      text: { not: null },
+    },
+    select: {
+      text: true,
+      normalizedText: true,
+    },
+  });
+}
+
+export async function getVisibleFreeTextAnswersForPoll(
+  pollId: string,
+  viewerVoterId?: string,
+) {
+  const rows = await db.voteChoice.findMany({
+    where: {
+      vote: { pollId },
+      isHidden: false,
+      text: { not: null },
+    },
+    orderBy: [{ upvoteCount: "desc" }, { id: "desc" }],
+    take: 100,
+    select: {
+      id: true,
+      text: true,
+      upvoteCount: true,
+      vote: { select: { createdAt: true } },
+      ...(viewerVoterId
+        ? {
+            answerVotes: {
+              where: { voterId: viewerVoterId },
+              select: { id: true },
+            },
+          }
+        : {}),
+    },
+  });
+
+  return rows.map((r) => ({
+    id: r.id,
+    text: r.text ?? "",
+    upvoteCount: r.upvoteCount,
+    createdAt: r.vote.createdAt.toISOString(),
+    ...(viewerVoterId
+      ? {
+          viewerUpvoted:
+            "answerVotes" in r && Array.isArray(r.answerVotes) && r.answerVotes.length > 0,
+        }
+      : {}),
+  }));
 }
