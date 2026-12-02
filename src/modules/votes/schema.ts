@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { cleanText, PollIdSchema } from "@/modules/common/schema";
-import { PollStatusSchema, PollViewerSchema } from "@/modules/polls/schema";
+import { PollStatusSchema, PollTypeSchema, PollViewerSchema } from "@/modules/polls/schema";
 
 export const ResultsOptionSchema = z.object({
   id: PollIdSchema,
@@ -14,8 +14,10 @@ export type ResultsOption = z.infer<typeof ResultsOptionSchema>;
 export const RankedRoundSchema = z.object({
   round: z.number().int().min(1),
   counts: z.record(z.string(), z.number().int().nonnegative()),
+  eliminated: PollIdSchema.optional(),
   eliminatedOptionId: PollIdSchema.nullable().optional(),
   winnerOptionId: PollIdSchema.nullable().optional(),
+  exhausted: z.number().int().nonnegative().optional(),
 });
 
 export type RankedRound = z.infer<typeof RankedRoundSchema>;
@@ -29,10 +31,12 @@ export type WordCount = z.infer<typeof WordCountSchema>;
 
 export const ResultsSnapshotSchema = z.object({
   pollId: PollIdSchema,
+  pollType: PollTypeSchema.optional(),
   status: PollStatusSchema,
   totalVotes: z.number().int().nonnegative(),
   options: z.array(ResultsOptionSchema),
   rankedRounds: z.array(RankedRoundSchema).optional(),
+  winnerOptionId: PollIdSchema.nullable().optional(),
   words: z.array(WordCountSchema).optional(),
   updatedAt: z.string().datetime({ offset: true }),
   version: z.number().int().nonnegative(),

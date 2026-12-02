@@ -76,6 +76,7 @@ function mapPollToAdmin(
     question: record.question,
     description: record.description,
     type: record.type,
+    maxSelections: record.maxSelections,
     status: effectiveStatus(record, now),
     options: record.options.map((o) => ({
       id: o.id,

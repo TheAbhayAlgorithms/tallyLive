@@ -238,6 +238,7 @@ export const PollPublicSchema = z.object({
   question: z.string(),
   description: z.string().nullable(),
   type: PollTypeSchema,
+  maxSelections: z.number().int().min(1).optional(),
   status: PollStatusSchema,
   options: z.array(PollOptionPublicSchema),
   resultsVisibility: ResultsVisibilitySchema,

@@ -89,3 +89,27 @@ export async function insertVoteWithChoices(
     };
   });
 }
+
+export async function getRankedBallotsForPoll(pollId: string): Promise<string[][]> {
+  const votes = await db.vote.findMany({
+    where: { pollId },
+    select: {
+      choices: {
+        where: {
+          optionId: { not: null },
+          rank: { not: null },
+        },
+        orderBy: { rank: "asc" },
+        select: { optionId: true },
+      },
+    },
+  });
+
+  return votes
+    .map((v) =>
+      v.choices
+        .map((c) => c.optionId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    )
+    .filter((ballot) => ballot.length > 0);
+}

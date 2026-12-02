@@ -10,6 +10,7 @@ async function main(): Promise<void> {
     select: {
       id: true,
       code: true,
+      type: true,
       totalVotes: true,
       options: {
         select: {
@@ -43,7 +44,10 @@ async function main(): Promise<void> {
 
     for (const option of poll.options) {
       const actualOptionCount = await prisma.voteChoice.count({
-        where: { optionId: option.id },
+        where: {
+          optionId: option.id,
+          ...(poll.type === "RANKED" ? { rank: 1 } : {}),
+        },
       });
 
       if (option.voteCount !== actualOptionCount) {
