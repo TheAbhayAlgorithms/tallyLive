@@ -86,6 +86,7 @@ interface SortableOptionRowProps {
   canRemove: boolean;
   errorMsg?: string;
   registerInput: ReturnType<ReturnType<typeof useForm<CreatePollFormValues>>["register"]>;
+  registerCorrect?: ReturnType<ReturnType<typeof useForm<CreatePollFormValues>>["register"]>;
   onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   onRemove: () => void;
 }
@@ -96,6 +97,7 @@ function SortableOptionRow({
   canRemove,
   errorMsg,
   registerInput,
+  registerCorrect,
   onKeyDown,
   onRemove,
 }: SortableOptionRowProps) {
@@ -133,6 +135,17 @@ function SortableOptionRow({
           aria-invalid={Boolean(errorMsg)}
           className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
         />
+
+        {registerCorrect && (
+          <label className="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 cursor-pointer">
+            <input
+              type="checkbox"
+              {...registerCorrect}
+              className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+            />
+            <span>Correct</span>
+          </label>
+        )}
 
         {canRemove && (
           <button
@@ -201,6 +214,8 @@ export function CreatePollForm() {
   });
 
   const pollType = watch("type") ?? "SINGLE";
+  const quizMode = Boolean(watch("quizMode"));
+  const roundsMode = Boolean(watch("roundsMode"));
   const questionValue = watch("question") ?? "";
   const isTextPoll = pollType === "WORDCLOUD" || pollType === "FREETEXT";
 
@@ -598,6 +613,9 @@ export function CreatePollForm() {
                         canRemove={fields.length > 2}
                         errorMsg={optionErr}
                         registerInput={register(`options.${index}.label`)}
+                        registerCorrect={
+                          quizMode ? register(`options.${index}.isCorrect`) : undefined
+                        }
                         onRemove={() => remove(index)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
@@ -785,6 +803,43 @@ export function CreatePollForm() {
                 />
                 <span>Require sign-in to vote</span>
               </label>
+
+              {pollType === "SINGLE" && (
+                <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800">
+                    <input
+                      type="checkbox"
+                      {...register("roundsMode")}
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-700 focus:ring-indigo-600"
+                    />
+                    <span>Timed rounds mode (synchronised countdown &amp; reveal)</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800">
+                    <input
+                      type="checkbox"
+                      {...register("quizMode")}
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-700 focus:ring-indigo-600"
+                    />
+                    <span>Quiz scoring mode (mark correct option &amp; leaderboard)</span>
+                  </label>
+                  {(roundsMode || quizMode) && (
+                    <div className="flex items-center gap-3 pt-1">
+                      <label htmlFor="round-duration" className="text-xs font-semibold text-slate-700">
+                        Round duration (seconds)
+                      </label>
+                      <input
+                        id="round-duration"
+                        type="number"
+                        min={5}
+                        max={300}
+                        defaultValue={30}
+                        {...register("roundDurationSec", { valueAsNumber: true })}
+                        className="h-9 w-24 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-900"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
