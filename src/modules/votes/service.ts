@@ -11,15 +11,31 @@ import {
   type ResultsSnapshot,
 } from "@/contracts";
 import { db } from "@/lib/db";
-import { AppError, conflict, gone, notFound, unauthorized, validation } from "@/lib/errors";
+import {
+  AppError,
+  conflict,
+  forbidden,
+  gone,
+  notFound,
+  unauthorized,
+  validation,
+} from "@/lib/errors";
 import type { Viewer } from "@/lib/http";
 import { getRealtimeAdapter, type RealtimeAdapter } from "@/lib/realtime";
-import { redisStore } from "@/lib/redis";
+import { redis, redisStore } from "@/lib/redis";
+import { requireOwnerOrAdminKey } from "@/modules/auth/guards";
+import { checkText } from "@/modules/moderation/filter";
 import type { PollWithOptions } from "@/modules/polls/repo";
 import { canSeeResults, computeEffectiveStatus } from "@/modules/polls/visibility";
 import { computeInstantRunoff } from "./irv";
-import { getRankedBallotsForPoll, incrementVoteCounts } from "./repo";
+import {
+  getRankedBallotsForPoll,
+  getVisibleFreeTextAnswersForPoll,
+  getVisibleWordChoicesForPoll,
+  incrementVoteCounts,
+} from "./repo";
 import { computeLargestRemainderPercentages } from "./rounding";
+import { aggregateWordCloudEntries, normalizeWordEntry } from "./text";
 
 /**
  * Duplicate Prevention Layers:
@@ -102,8 +118,42 @@ export function buildResultsSnapshot(poll: PollWithOptions, now: Date = new Date
 export async function buildResultsSnapshotWithIrv(
   poll: PollWithOptions,
   now: Date = new Date(),
+  viewerVoterId?: string,
 ): Promise<ResultsSnapshot> {
   const base = buildResultsSnapshot(poll, now);
+
+  if (poll.type === "WORDCLOUD") {
+    // Rebuild/read from Postgres (and warm Redis sorted set words:{pollId} on cache miss)
+    const rows = await getVisibleWordChoicesForPoll(poll.id);
+    const words = aggregateWordCloudEntries(rows, 60);
+    try {
+      const zkey = `words:${poll.id}`;
+      const existingCard = await redis.zcard(zkey);
+      if (existingCard === 0 && words.length > 0) {
+        const pipe = redis.pipeline();
+        for (const w of words) {
+          pipe.zadd(zkey, w.count, w.text);
+        }
+        pipe.expire(zkey, 3600);
+        await pipe.exec();
+      }
+    } catch {
+      // Fail-open if Redis is unavailable; Postgres is authoritative
+    }
+    return {
+      ...base,
+      words,
+    };
+  }
+
+  if (poll.type === "FREETEXT") {
+    const answers = await getVisibleFreeTextAnswersForPoll(poll.id, viewerVoterId);
+    return {
+      ...base,
+      answers,
+    };
+  }
+
   if (poll.type !== "RANKED") {
     return base;
   }
@@ -148,7 +198,7 @@ export async function buildResultsSnapshotWithIrv(
 function validateInputAgainstPoll(
   input: CastVoteInput,
   poll: PollWithOptions,
-): Array<{ optionId?: string; rank?: number; text?: string }> {
+): Array<{ optionId?: string; rank?: number; text?: string; normalizedText?: string }> {
   const optionSet = new Set(poll.options.map((o) => o.id));
 
   if (poll.type === "SINGLE") {
@@ -230,7 +280,119 @@ function validateInputAgainstPoll(
       { path: "kind", message: "Expected kind 'text'", code: "custom" },
     ]);
   }
-  return [{ text: input.text }];
+
+  if (poll.answersLocked) {
+    throw conflict("New answers are locked by the poll creator", "POLL_CLOSED");
+  }
+
+  const rawEntries = input.texts && input.texts.length > 0
+    ? input.texts
+    : input.text
+      ? [input.text]
+      : [];
+
+  if (poll.type === "WORDCLOUD") {
+    if (rawEntries.length === 0 || rawEntries.length > poll.maxEntries) {
+      throw validation(
+        `Submit between 1 and ${poll.maxEntries} word-cloud entries`,
+        [
+          {
+            path: "texts",
+            message: `Submit between 1 and ${poll.maxEntries} entries`,
+            code: "too_big",
+          },
+        ],
+      );
+    }
+
+    const seen = new Set<string>();
+    const choices: Array<{ text: string; normalizedText: string }> = [];
+
+    for (let i = 0; i < rawEntries.length; i++) {
+      const raw = rawEntries[i] ?? "";
+      if (raw.length > 30) {
+        throw validation("Each word-cloud entry must be at most 30 characters", [
+          {
+            path: `texts.${i}`,
+            message: "Must be at most 30 characters",
+            code: "too_big",
+          },
+        ]);
+      }
+
+      const norm = normalizeWordEntry(raw);
+      if (!norm) {
+        throw validation("Enter a valid word or short phrase", [
+          {
+            path: `texts.${i}`,
+            message: "Emoji-only or empty entries are not allowed",
+            code: "custom",
+          },
+        ]);
+      }
+
+      const mod = checkText(raw, { blockedTerms: poll.blockedTerms });
+      if (!mod.ok) {
+        throw new AppError({
+          code: "CONTENT_REJECTED",
+          status: 422,
+          title: "Content Rejected",
+          detail: "Entry contains disallowed content",
+          fieldErrors: [
+            {
+              path: `texts.${i}`,
+              message: "Entry violates content guidelines",
+              code: "CONTENT_REJECTED",
+            },
+          ],
+        });
+      }
+
+      if (!seen.has(norm.canonical)) {
+        seen.add(norm.canonical);
+        choices.push({
+          text: norm.display,
+          normalizedText: norm.canonical,
+        });
+      }
+    }
+
+    if (choices.length === 0) {
+      throw validation("Provide at least 1 valid word-cloud entry", [
+        { path: "texts", message: "No valid entries provided", code: "custom" },
+      ]);
+    }
+    return choices;
+  }
+
+  // FREETEXT: 1 answer up to 280 chars
+  const singleText = (rawEntries[0] ?? "").trim();
+  if (!singleText || singleText.length > 280) {
+    throw validation("Answer must be between 1 and 280 characters", [
+      {
+        path: "text",
+        message: "Must be between 1 and 280 characters",
+        code: "custom",
+      },
+    ]);
+  }
+  const mod = checkText(singleText, { blockedTerms: poll.blockedTerms });
+  if (!mod.ok) {
+    throw new AppError({
+      code: "CONTENT_REJECTED",
+      status: 422,
+      title: "Content Rejected",
+      detail: "Answer contains disallowed content",
+      fieldErrors: [
+        {
+          path: "text",
+          message: "Answer violates content guidelines",
+          code: "CONTENT_REJECTED",
+        },
+      ],
+    });
+  }
+  return [{ text: singleText, normalizedText: singleText.toLowerCase() }];
 }
 
 export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter()) {
@@ -288,6 +450,9 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
         description: record.description,
         type: record.type,
         maxSelections: record.maxSelections,
+        maxEntries: record.maxEntries,
+        allowUpvotes: record.allowUpvotes,
+        answersLocked: record.answersLocked,
         status: effectiveStatus,
         options: record.options.map((o) => ({
           id: o.id,
@@ -358,7 +523,7 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
       }
 
       return {
-        snapshot: await buildResultsSnapshotWithIrv(record, now),
+        snapshot: await buildResultsSnapshotWithIrv(record, now, storedVoterId),
         isOwner: owner,
         isPublicAlways: record.resultsVisibility === "ALWAYS",
       };
@@ -446,7 +611,8 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
                   optionId: c.optionId ?? null,
                   rank: c.rank ?? null,
                   text: c.text ?? null,
-                  normalizedText: c.text ? c.text.trim().toLowerCase() : null,
+                  normalizedText:
+                    c.normalizedText ?? (c.text ? c.text.trim().toLowerCase() : null),
                 })),
               },
             },
@@ -483,7 +649,25 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
         throw err;
       }
 
-      const snapshot = await buildResultsSnapshotWithIrv(updatedPoll, now);
+      const snapshot = await buildResultsSnapshotWithIrv(updatedPoll, now, storedVoterId);
+
+      // Update Redis sorted set words:{pollId} for WORDCLOUD polls (fail-open)
+      if (updatedPoll.type === "WORDCLOUD") {
+        try {
+          const zkey = `words:${updatedPoll.id}`;
+          const wordEntries = snapshot.words ?? [];
+          if (wordEntries.length > 0) {
+            const pipe = redis.pipeline();
+            for (const w of wordEntries) {
+              pipe.zadd(zkey, w.count, w.text);
+            }
+            pipe.expire(zkey, 3600);
+            await pipe.exec();
+          }
+        } catch {
+          // Non-fatal
+        }
+      }
 
       // Publish after commit; failures are logged and never fail the vote
       try {
@@ -511,6 +695,153 @@ export function createVoteService(realtime: RealtimeAdapter = getRealtimeAdapter
         results: visibility.allowed ? snapshot : null,
         viewer: viewerState,
       };
+    },
+
+    async upvoteFreeTextAnswer(
+      idOrCode: string,
+      answerId: string,
+      viewer: Viewer,
+    ): Promise<{ answerId: string; upvoteCount: number; upvoted: boolean }> {
+      const storedVoterId = resolveStoredVoterId(viewer);
+      const now = new Date();
+
+      const txResult = await db.$transaction(async (tx) => {
+        const poll = await tx.poll.findFirst({
+          where: { OR: [{ id: idOrCode }, { code: idOrCode }] },
+          include: { options: { orderBy: { position: "asc" } } },
+        });
+        if (!poll) throw notFound("Poll not found", "POLL_NOT_FOUND");
+        if (poll.deletedAt) throw gone("Poll has been deleted");
+        if (poll.type !== "FREETEXT" || !poll.allowUpvotes) {
+          throw forbidden("Upvoting answers is not enabled for this poll");
+        }
+        if (computeEffectiveStatus(poll, now) === "CLOSED") {
+          throw conflict("This poll is closed", "POLL_CLOSED");
+        }
+
+        const answer = await tx.voteChoice.findFirst({
+          where: {
+            id: answerId,
+            isHidden: false,
+            vote: { pollId: poll.id },
+          },
+          select: { id: true, upvoteCount: true },
+        });
+        if (!answer) {
+          throw notFound("Answer not found", "OPTION_INVALID");
+        }
+
+        const existing = await tx.answerVote.findUnique({
+          where: { answerId_voterId: { answerId, voterId: storedVoterId } },
+          select: { id: true },
+        });
+        if (existing) {
+          return { poll, upvoteCount: answer.upvoteCount, changed: false };
+        }
+
+        await tx.answerVote.create({
+          data: { answerId, voterId: storedVoterId },
+        });
+        const updatedChoice = await tx.voteChoice.update({
+          where: { id: answerId },
+          data: { upvoteCount: { increment: 1 } },
+          select: { upvoteCount: true },
+        });
+        const refreshedPoll = await tx.poll.update({
+          where: { id: poll.id },
+          data: { version: { increment: 1 } },
+          include: { options: { orderBy: { position: "asc" } } },
+        });
+
+        return { poll: refreshedPoll, upvoteCount: updatedChoice.upvoteCount, changed: true };
+      });
+
+      if (txResult.changed) {
+        const snapshot = await buildResultsSnapshotWithIrv(txResult.poll, now);
+        await realtime
+          .publish(`results:${txResult.poll.id}`, {
+            id: String(txResult.poll.version),
+            type: "results",
+            ts: now.toISOString(),
+            payload: snapshot,
+          })
+          .catch(() => {});
+      }
+
+      return {
+        answerId,
+        upvoteCount: txResult.upvoteCount,
+        upvoted: true,
+      };
+    },
+
+    async moderateFreeTextAnswer(
+      idOrCode: string,
+      answerId: string,
+      hidden: boolean,
+      viewer: Viewer,
+      adminKey: string | null,
+    ): Promise<{ answerId: string; isHidden: boolean }> {
+      const poll = await requireOwnerOrAdminKey(idOrCode, viewer, adminKey);
+      const now = new Date();
+
+      const updatedPoll = await db.$transaction(async (tx) => {
+        const answer = await tx.voteChoice.findFirst({
+          where: {
+            id: answerId,
+            vote: { pollId: poll.id },
+          },
+          select: { id: true },
+        });
+        if (!answer) {
+          throw notFound("Answer not found", "OPTION_INVALID");
+        }
+
+        await tx.voteChoice.update({
+          where: { id: answerId },
+          data: { isHidden: hidden },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            pollId: poll.id,
+            actorId: viewer.kind === "user" ? viewer.userId : null,
+            action: hidden ? "ANSWER_HIDDEN" : "ANSWER_UNHIDDEN",
+            meta: { answerId } as object,
+          },
+        });
+
+        return tx.poll.update({
+          where: { id: poll.id },
+          data: { version: { increment: 1 } },
+          include: { options: { orderBy: { position: "asc" } } },
+        });
+      });
+
+      await realtime
+        .publish(`results:${updatedPoll.id}`, {
+          id: `${Date.now()}`,
+          type: "moderation",
+          ts: now.toISOString(),
+          payload: {
+            pollId: updatedPoll.id,
+            action: hidden ? "hide_answer" : "unhide_answer",
+            answerId,
+          },
+        })
+        .catch(() => {});
+
+      const snapshot = await buildResultsSnapshotWithIrv(updatedPoll, now);
+      await realtime
+        .publish(`results:${updatedPoll.id}`, {
+          id: String(updatedPoll.version),
+          type: "results",
+          ts: now.toISOString(),
+          payload: snapshot,
+        })
+        .catch(() => {});
+
+      return { answerId, isHidden: hidden };
     },
   };
 }
