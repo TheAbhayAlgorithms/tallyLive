@@ -4,7 +4,7 @@
 
 ### 1. Vercel (Recommended Managed Deployment)
 - `package.json` runs `prisma generate && pnpm build:embed && next build` during `pnpm build`, and `postinstall` ensures `@prisma/client` is generated on fresh installs.
-- `vercel.json` schedules `/api/internal/sweep` every 5 minutes (`*/5 * * * *`) and configures CORS/cache headers for `/embed.js` and `/embed/*`.
+- `vercel.json` schedules `/api/internal/sweep` daily (`0 0 * * *`) to stay compatible with Vercel Hobby (free) accounts; on Vercel Pro or with an external scheduler, you can increase it to `*/5 * * * *`.
 - `src/config/env.ts` automatically falls back to `https://$VERCEL_URL` when `APP_URL` is omitted on preview/production deployments, and uses build-phase placeholders only during `next build` (`NEXT_PHASE=phase-production-build`).
 
 Required Vercel Environment Variables:
