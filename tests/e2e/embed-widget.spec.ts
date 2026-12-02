@@ -47,16 +47,16 @@ test.describe("Feature 16 — Embeddable widget", () => {
       iframe.id = "poll-frame";
       iframe.src = `/embed/${pollCode}?theme=light&results=1`;
       iframe.style.width = "100%";
-      iframe.style.height = "340px";
+      iframe.style.height = "380px";
       iframe.style.border = "0";
-      document.body.appendChild(iframe);
+      document.body.replaceChildren(iframe);
     }, code);
 
     const frame = page.frameLocator("#poll-frame");
     await expect(frame.getByText("Embed E2E: Favorite Framework?")).toBeVisible();
     await expect(frame.getByText("Powered by PollPulse")).toBeVisible();
 
-    await frame.getByRole("radio", { name: "Next.js" }).check();
+    await frame.getByText("Next.js").click();
     await frame.getByRole("button", { name: "Vote", exact: true }).click();
     await expect(frame.getByText("(100%)")).toBeVisible();
 

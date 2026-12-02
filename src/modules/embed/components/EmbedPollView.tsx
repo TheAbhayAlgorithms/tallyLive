@@ -168,7 +168,7 @@ export function EmbedPollView({
 
   return (
     <div
-      className={`fixed inset-0 z-50 overflow-y-auto ${
+      className={`fixed inset-0 z-[9999] overflow-y-auto ${
         isDark ? "bg-slate-950 text-white" : "bg-white text-slate-900"
       }`}
     >
