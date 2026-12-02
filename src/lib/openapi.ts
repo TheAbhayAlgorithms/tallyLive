@@ -684,6 +684,53 @@ registerRoute({
   },
 });
 
+registerRoute({
+  method: "post",
+  path: "/api/v1/polls/{id}/answers/{answerId}/upvote",
+  summary: "Upvote a free-text poll answer (once per voter)",
+  tags: ["Votes"],
+  request: {
+    params: z.object({ id: z.string(), answerId: z.string() }),
+  },
+  responses: {
+    200: {
+      description: "Answer upvoted",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    403: ProblemResponse,
+    404: ProblemResponse,
+    409: ProblemResponse,
+  },
+});
+
+registerRoute({
+  method: "patch",
+  path: "/api/v1/polls/{id}/answers/{answerId}",
+  summary: "Hide or unhide a free-text answer (owner or X-Admin-Key)",
+  tags: ["Moderation"],
+  request: {
+    params: z.object({ id: z.string(), answerId: z.string() }),
+    headers: AdminKeyHeaderSchema,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({ hidden: z.boolean() }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Answer moderated",
+      content: { "application/json": { schema: z.object({ data: z.record(z.unknown()) }) } },
+    },
+    401: ProblemResponse,
+    403: ProblemResponse,
+    404: ProblemResponse,
+  },
+});
+
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({
