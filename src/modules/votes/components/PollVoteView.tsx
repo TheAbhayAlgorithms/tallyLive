@@ -6,7 +6,9 @@ import { Check, CheckCircle2, Clock, Download, Eye, Lock, Share2, WifiOff } from
 import type { CastVoteInput, CastVoteResult, PollPublic, ResultsSnapshot } from "@/contracts";
 import { useCooldown } from "@/hooks/useCooldown";
 import { useLivePoll } from "@/modules/realtime/useLivePoll";
+import { FreeTextWall } from "@/modules/votes/components/FreeTextWall";
 import { ResultsBars } from "@/modules/votes/components/ResultsBars";
+import { WordCloudView } from "@/modules/votes/components/WordCloudView";
 
 const RankedBallotList = dynamic(
   () => import("@/modules/votes/components/RankedBallotList").then((m) => m.RankedBallotList),
@@ -83,7 +85,9 @@ export function PollVoteView({
     return [];
   });
   const maxSelections = poll.maxSelections ?? poll.options.length;
+  const maxEntries = poll.maxEntries ?? 3;
   const [textAnswer, setTextAnswer] = React.useState("");
+  const [wordChips, setWordChips] = React.useState<string[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [isOnline, setIsOnline] = React.useState(true);
@@ -287,6 +291,21 @@ export function PollVoteView({
         return;
       }
       void submitVote({ kind: "ranked", ranking: selectedIds });
+    } else if (poll.type === "WORDCLOUD") {
+      const pending = textAnswer.trim();
+      const entries = [...wordChips];
+      if (
+        pending &&
+        entries.length < maxEntries &&
+        !entries.some((c) => c.toLowerCase() === pending.toLowerCase())
+      ) {
+        entries.push(pending);
+      }
+      if (entries.length === 0) {
+        setErrorMsg("Add at least one word or phrase before submitting.");
+        return;
+      }
+      void submitVote({ kind: "text", texts: entries });
     } else {
       if (!textAnswer.trim()) {
         setErrorMsg("Enter a response before submitting.");
@@ -417,18 +436,117 @@ export function PollVoteView({
               onSubmit={handleFormSubmit}
               className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
             >
-              {poll.type === "WORDCLOUD" || poll.type === "FREETEXT" ? (
+              {poll.type === "WORDCLOUD" ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="text-vote" className="block text-sm font-semibold text-slate-900">
+                      Add up to {maxEntries} {maxEntries === 1 ? "word" : "words"}
+                    </label>
+                    <span className="text-xs font-medium text-slate-500 tabular-nums">
+                      {wordChips.length} / {maxEntries} added · {textAnswer.length}/30
+                    </span>
+                  </div>
+
+                  {wordChips.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {wordChips.map((chip) => (
+                        <span
+                          key={chip}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-900"
+                        >
+                          <span>{chip}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${chip}`}
+                            onClick={() =>
+                              setWordChips((prev) => prev.filter((c) => c !== chip))
+                            }
+                            className="text-indigo-700 hover:text-indigo-950 cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <input
+                      id="text-vote"
+                      value={textAnswer}
+                      disabled={Boolean(poll.answersLocked) || wordChips.length >= maxEntries}
+                      onChange={(e) => setTextAnswer(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const clean = textAnswer.trim();
+                          if (!clean) return;
+                          if (wordChips.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+                            setErrorMsg("Duplicate word in this submission.");
+                            return;
+                          }
+                          if (wordChips.length < maxEntries) {
+                            setErrorMsg(null);
+                            setWordChips((prev) => [...prev, clean]);
+                            setTextAnswer("");
+                          }
+                        }
+                      }}
+                      maxLength={30}
+                      placeholder={
+                        poll.answersLocked
+                          ? "Responses are locked"
+                          : "Type a word or short phrase..."
+                      }
+                      className="h-12 flex-1 rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        Boolean(poll.answersLocked) ||
+                        wordChips.length >= maxEntries ||
+                        !textAnswer.trim()
+                      }
+                      onClick={() => {
+                        const clean = textAnswer.trim();
+                        if (!clean) return;
+                        if (wordChips.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+                          setErrorMsg("Duplicate word in this submission.");
+                          return;
+                        }
+                        setErrorMsg(null);
+                        setWordChips((prev) => [...prev, clean]);
+                        setTextAnswer("");
+                      }}
+                      className="h-12 rounded-xl border border-slate-300 bg-slate-50 px-4 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+              ) : poll.type === "FREETEXT" ? (
                 <div className="space-y-1.5">
-                  <label htmlFor="text-vote" className="block text-sm font-semibold text-slate-900">
-                    Your answer
-                  </label>
-                  <input
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="text-vote" className="block text-sm font-semibold text-slate-900">
+                      Your answer
+                    </label>
+                    <span className="text-xs font-medium text-slate-500 tabular-nums">
+                      {textAnswer.length} / 280
+                    </span>
+                  </div>
+                  <textarea
                     id="text-vote"
+                    rows={3}
+                    disabled={Boolean(poll.answersLocked)}
                     value={textAnswer}
                     onChange={(e) => setTextAnswer(e.target.value)}
-                    maxLength={80}
-                    placeholder="Type your response..."
-                    className="h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                    maxLength={280}
+                    placeholder={
+                      poll.answersLocked
+                        ? "Responses are locked by the host"
+                        : "Share your response (up to 280 characters)..."
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white p-3.5 text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                   />
                 </div>
               ) : poll.type === "RANKED" ? (
@@ -534,12 +652,25 @@ export function PollVoteView({
         <div className="space-y-4">
           {poll.viewer.canSeeResults && results ? (
             <>
-              <ResultsBars
-                snapshot={results}
-                pollType={poll.type}
-                viewerChoice={poll.viewer.votedOptionIds}
-                animate={true}
-              />
+              {poll.type === "WORDCLOUD" ? (
+                <WordCloudView
+                  words={results.words ?? []}
+                  totalVotes={results.totalVotes}
+                />
+              ) : poll.type === "FREETEXT" ? (
+                <FreeTextWall
+                  pollCode={poll.code}
+                  answers={results.answers ?? []}
+                  allowUpvotes={Boolean(poll.allowUpvotes)}
+                />
+              ) : (
+                <ResultsBars
+                  snapshot={results}
+                  pollType={poll.type}
+                  viewerChoice={poll.viewer.votedOptionIds}
+                  animate={true}
+                />
+              )}
 
               {isClosed && poll.resultsVisibility !== "CREATOR_ONLY" && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
