@@ -1,5 +1,4 @@
-import { features } from "@/config/features";
-import { redisStore } from "@/lib/redis";
+import { limit as slidingLimit, type RateLimitFailMode } from "@/lib/ratelimit";
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -13,46 +12,21 @@ export async function checkRateLimit(params: {
   key: string;
   limit: number;
   windowSeconds: number;
+  failMode?: RateLimitFailMode;
 }): Promise<RateLimitResult> {
-  const nowSeconds = Math.floor(Date.now() / 1000);
-  if (!features.rateLimiting) {
-    return {
-      allowed: true,
-      limit: params.limit,
-      remaining: params.limit,
-      resetEpochSeconds: nowSeconds + params.windowSeconds,
-      retryAfterSeconds: 0,
-    };
-  }
+  const result = await slidingLimit(params.key, {
+    limit: params.limit,
+    windowSec: params.windowSeconds,
+    failMode: params.failMode,
+  });
 
-  const redisKey = `ratelimit:${params.key}`;
-  try {
-    const count = await redisStore.incr(redisKey);
-    if (count === 1) {
-      await redisStore.expire(redisKey, params.windowSeconds);
-    }
-    const ttl = await redisStore.ttl(redisKey);
-    const effectiveTtl = ttl > 0 ? ttl : params.windowSeconds;
-    const resetEpochSeconds = nowSeconds + effectiveTtl;
-    const remaining = Math.max(0, params.limit - count);
-
-    return {
-      allowed: count <= params.limit,
-      limit: params.limit,
-      remaining,
-      resetEpochSeconds,
-      retryAfterSeconds: count <= params.limit ? 0 : effectiveTtl,
-    };
-  } catch (err) {
-    console.warn("Redis rate limit check failed, failing open:", err);
-    return {
-      allowed: true,
-      limit: params.limit,
-      remaining: params.limit,
-      resetEpochSeconds: nowSeconds + params.windowSeconds,
-      retryAfterSeconds: 0,
-    };
-  }
+  return {
+    allowed: result.allowed,
+    limit: result.limit,
+    remaining: result.remaining,
+    resetEpochSeconds: result.resetAt,
+    retryAfterSeconds: result.retryAfterSeconds,
+  };
 }
 
 export function applyRateLimitHeaders(headers: Headers, rateLimit?: RateLimitResult): void {
