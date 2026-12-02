@@ -33,27 +33,24 @@ test.describe("Feature 16 — Embeddable widget", () => {
     await page.getByRole("button", { name: "Save embed settings" }).click();
     await expect(page.getByText("Embed settings saved.")).toBeVisible();
 
-    // 4. Host an iframe embed on a test page and listen to postMessage events
-    await page.setContent(`
-      <!doctype html>
-      <html>
-        <body>
-          <script>
-            window.__events = [];
-            window.addEventListener('message', (e) => {
-              if (e.data && e.data.source === 'pollpulse') {
-                window.__events.push(e.data);
-              }
-            });
-          </script>
-          <iframe
-            id="poll-frame"
-            src="http://localhost:3000/embed/${code}?theme=light&results=1"
-            style="width: 100%; height: 340px; border: 0;"
-          ></iframe>
-        </body>
-      </html>
-    `);
+    // 4. Host an iframe embed on a blank host page and listen to postMessage events
+    await page.goto("about:blank");
+    await page.evaluate((pollCode) => {
+      const events: Array<{ type: string }> = [];
+      (window as unknown as { __events: Array<{ type: string }> }).__events = events;
+      window.addEventListener("message", (e) => {
+        if (e.data && e.data.source === "pollpulse") {
+          events.push(e.data);
+        }
+      });
+      const iframe = document.createElement("iframe");
+      iframe.id = "poll-frame";
+      iframe.src = `http://localhost:3000/embed/${pollCode}?theme=light&results=1`;
+      iframe.style.width = "100%";
+      iframe.style.height = "340px";
+      iframe.style.border = "0";
+      document.body.appendChild(iframe);
+    }, code);
 
     const frame = page.frameLocator("#poll-frame");
     await expect(frame.getByText("Embed E2E: Favorite Framework?")).toBeVisible();
