@@ -219,12 +219,19 @@ export function PollVoteView({
       if (poll.type === "SINGLE") {
         setSelectedIds([optionId]);
       } else {
-        setSelectedIds((prev) =>
-          prev.includes(optionId) ? prev.filter((id) => id !== optionId) : [...prev, optionId],
-        );
+        setSelectedIds((prev) => {
+          if (prev.includes(optionId)) {
+            return prev.filter((id) => id !== optionId);
+          }
+          if (prev.length >= maxSelections) {
+            if (maxSelections === 1) return [optionId];
+            return prev;
+          }
+          return [...prev, optionId];
+        });
       }
     },
-    [poll.viewer.hasVoted, effectiveStatus, poll.type],
+    [poll.viewer.hasVoted, effectiveStatus, poll.type, maxSelections],
   );
 
   React.useEffect(() => {
@@ -512,6 +519,7 @@ export function PollVoteView({
           {poll.viewer.canSeeResults && results ? (
             <ResultsBars
               snapshot={results}
+              pollType={poll.type}
               viewerChoice={poll.viewer.votedOptionIds}
               animate={true}
             />
