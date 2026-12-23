@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import type { z } from "zod";
 import { env } from "@/config/env";
+import { db } from "@/lib/db";
 import {
   AppError,
   badRequest,
@@ -186,10 +187,7 @@ export async function parseBody<T extends z.ZodTypeAny>(
   return schema.parse(raw) as z.infer<T>;
 }
 
-export function parseQuery<T extends z.ZodTypeAny>(
-  url: string | URL,
-  schema: T,
-): z.infer<T> {
+export function parseQuery<T extends z.ZodTypeAny>(url: string | URL, schema: T): z.infer<T> {
   const parsedUrl = typeof url === "string" ? new URL(url) : url;
   const queryObj = Object.fromEntries(parsedUrl.searchParams.entries());
   return schema.parse(queryObj) as z.infer<T>;
@@ -201,6 +199,45 @@ export type RouteHandler<TParams = Record<string, string>> = (
   req: NextRequest,
   context: { params: Promise<TParams>; ctx: RequestContext },
 ) => Promise<HandlerResult>;
+
+async function assertEmbedTokenAllowed(
+  req: NextRequest,
+  paramsPromise: Promise<Record<string, unknown>>,
+  embedPollId: string,
+): Promise<void> {
+  if (!req.nextUrl.pathname.startsWith("/api/v1/polls/")) {
+    throw forbidden("Embed token is scoped to a single poll");
+  }
+
+  const resolvedParams = await paramsPromise;
+  const targetIdOrCode =
+    resolvedParams && typeof resolvedParams === "object" && "id" in resolvedParams
+      ? resolvedParams.id
+      : undefined;
+
+  if (typeof targetIdOrCode !== "string" || targetIdOrCode.length === 0) {
+    throw forbidden("Embed token is scoped to a single poll");
+  }
+
+  const targetPoll = await db.poll.findFirst({
+    where: {
+      OR: [{ id: targetIdOrCode }, { code: targetIdOrCode }],
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      embedEnabled: true,
+    },
+  });
+
+  if (!targetPoll || targetPoll.id !== embedPollId) {
+    throw forbidden("Embed token is not valid for this poll");
+  }
+
+  if (!targetPoll.embedEnabled) {
+    throw forbidden("Embedding is not enabled for this poll");
+  }
+}
 
 export function withHandler<TParams = Record<string, string>>(handler: RouteHandler<TParams>) {
   return async (
@@ -218,6 +255,14 @@ export function withHandler<TParams = Record<string, string>>(handler: RouteHand
 
     try {
       const isEmbedTokenIssue = req.nextUrl.pathname.startsWith("/api/v1/embed/token");
+      if (identity.embedPollId) {
+        await assertEmbedTokenAllowed(
+          req,
+          routeContext.params as Promise<Record<string, unknown>>,
+          identity.embedPollId,
+        );
+      }
+
       if (
         (BODY_METHODS.has(req.method) || req.method === "DELETE") &&
         !identity.embedPollId &&
@@ -228,8 +273,7 @@ export function withHandler<TParams = Record<string, string>>(handler: RouteHand
 
       if (BODY_METHODS.has(req.method)) {
         const contentType = req.headers.get("content-type")?.toLowerCase() ?? "";
-        const hasBody =
-          req.headers.has("content-length") || req.headers.has("transfer-encoding");
+        const hasBody = req.headers.has("content-length") || req.headers.has("transfer-encoding");
         if (hasBody && !contentType.includes("application/json")) {
           throw unsupportedMediaType();
         }
@@ -252,10 +296,7 @@ export function withHandler<TParams = Record<string, string>>(handler: RouteHand
         });
       }
 
-      if (
-        identity.cookieToSet &&
-        !req.nextUrl.pathname.startsWith("/api/v1/embed/token")
-      ) {
+      if (identity.cookieToSet && !req.nextUrl.pathname.startsWith("/api/v1/embed/token")) {
         attachVoterCookie(response, identity.cookieToSet);
       }
 
