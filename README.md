@@ -13,7 +13,7 @@ Real-time polling web application built with Next.js 15, React 19, TypeScript, P
 
 - **Framework**: Next.js 15.2 (App Router), React 19, TypeScript 5.7, Tailwind CSS v4
 - **Database & Cache**: PostgreSQL, Prisma 6, Redis (`ioredis`)
-- **Auth & API**: Auth.js v5 (`next-auth`), Zod v4, `@asteasolutions/zod-to-openapi`, Pino
+- **Auth & API**: Auth.js v5 (`next-auth`), Zod v3, `@asteasolutions/zod-to-openapi`, Pino
 - **Testing**: Vitest, Testing Library, Playwright, `@axe-core/playwright`
 
 ## Prerequisites
