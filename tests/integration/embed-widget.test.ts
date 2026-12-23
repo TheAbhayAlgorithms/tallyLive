@@ -101,5 +101,41 @@ describe("Feature 16 — Embed token & third-party voting integration", () => {
       { params: Promise.resolve({ id: poll.id }) },
     );
     expect(dupRes.status).toBe(409);
+
+    // Token issued for poll A must get 403 when voting on poll B
+    const pollB = await db.poll.create({
+      data: {
+        code: `EB${Date.now().toString().slice(-5)}`,
+        question: "Other Embed Poll?",
+        type: "SINGLE",
+        embedEnabled: true,
+        options: {
+          create: [
+            { label: "Yes", position: 0 },
+            { label: "No", position: 1 },
+          ],
+        },
+      },
+      include: { options: { orderBy: { position: "asc" } } },
+    });
+    createdPollIds.push(pollB.id);
+    const pollBOpt = pollB.options[0];
+    if (!pollBOpt) throw new Error("Missing poll B option");
+
+    const crossPollBody = JSON.stringify({ kind: "single", optionId: pollBOpt.id });
+    const crossPollRes = await castVote(
+      new NextRequest(`http://localhost:3000/api/v1/polls/${pollB.id}/votes`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": String(Buffer.byteLength(crossPollBody)),
+          "Idempotency-Key": `emb-v3-${Date.now()}-abcdef`,
+          Authorization: `Bearer ${tokJson.data.token}`,
+        },
+        body: crossPollBody,
+      }),
+      { params: Promise.resolve({ id: pollB.id }) },
+    );
+    expect(crossPollRes.status).toBe(403);
   });
 });

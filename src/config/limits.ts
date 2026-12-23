@@ -16,6 +16,7 @@ export const RATE_LIMIT_POLICIES = {
   reportPerVoter: { limit: 5, windowSec: 3600 },
   exportPerOwner: { limit: 10, windowSec: 3600 },
   authPerIp: { limit: 10, windowSec: 60 },
+  embedTokenPerIp: { limit: 30, windowSec: 60 },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type RateLimitPolicyName = keyof typeof RATE_LIMIT_POLICIES;
